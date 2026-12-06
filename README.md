@@ -15,7 +15,7 @@ device-check
 
 Your browser opens the dashboard at http://127.0.0.1:8710 and the scan starts.
 
-- Until the first release is on PyPI, install from GitHub: `pipx install git+https://github.com/pkshettypy/it-command-center`
+- Releases are on PyPI as [device-check-app](https://pypi.org/project/device-check-app/)
 - Ubuntu: get pipx with `sudo apt install pipx`
 - Windows: `py -m pip install --user pipx`, then `py -m pipx install device-check-app`
 
