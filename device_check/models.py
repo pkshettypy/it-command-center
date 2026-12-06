@@ -34,6 +34,7 @@ class Item(BaseModel):
     kind: str = ""                 # formula | cask | package | app | system
     managed_by: str = ""           # for apps: App Store, Homebrew, the app itself
     pinned: bool = False
+    last_used: str | None = None   # apps: when it was last opened (ISO date), if macOS knows
     note: str = ""
     meta: dict[str, Any] = Field(default_factory=dict)
 
@@ -58,6 +59,9 @@ class Finding(BaseModel):
     title: str
     detail: str
     vulns: list[str] = Field(default_factory=list)
+    security: bool = False         # a published vulnerability, or the vendor marked it a security update
+    system: bool = False           # an operating-system update (macOS, Windows Update)
+    batchable: bool = True         # can go in "Upgrade all low-risk" (False when each needs admin rights)
     fix: str | None = None         # upgrade | open | None (a person handles it)
     fix_note: str = ""
 
@@ -85,7 +89,7 @@ class Action(BaseModel):
     source: str
     kind: str
     name: str
-    fix: str                       # upgrade | open
+    fix: str                       # upgrade | open | uninstall
     from_version: str
     to_version: str | None
     command: list[str]
@@ -99,4 +103,5 @@ class Action(BaseModel):
     finished_at: datetime | None = None
     result: str = ""
     output: str = ""
+    terminal_command: str | None = None                  # set when it needs admin rights
     item: dict[str, Any] = Field(default_factory=dict)   # the item as scanned, for the fresh check

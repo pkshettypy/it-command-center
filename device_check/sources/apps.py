@@ -14,9 +14,25 @@ from typing import Callable
 from ..models import Item
 from ..runner import Runner
 from ..versions import is_newer
-from .base import Source
+from .base import Source, SourceError
 
 APP_STORE_UPDATES = "macappstore://showUpdatesPage"
+
+# Finder moves the app to the Trash (asking for a password itself if the app is admin-owned)
+# and prints where it landed, so undo can move it back. Paths go in as arguments, not script text.
+TRASH = ["-e", "on run argv",
+         "-e", 'tell application "Finder" to set t to (delete (POSIX file (item 1 of argv) as alias))',
+         "-e", "return POSIX path of (t as alias)", "-e", "end run"]
+PUT_BACK = ["-e", "on run argv",
+            "-e", 'tell application "Finder" to move (POSIX file (item 1 of argv) as alias) to (POSIX file (item 2 of argv) as alias)',
+            "-e", "end run"]
+
+
+def parse_last_used(raw: str) -> str | None:
+    """mdls prints '2026-12-06 10:29:06 +0000', or '(null)' if macOS has no record."""
+    raw = raw.strip()
+    m = re.match(r"^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) ([+-]\d{2})(\d{2})$", raw)
+    return f"{m.group(1)}T{m.group(2)}{m.group(3)}:{m.group(4)}" if m else None
 
 
 def read_app(path: Path) -> dict | None:
@@ -75,8 +91,10 @@ class AppsSource(Source):
                 entry = catalog.get(app["file"].lower())
                 if entry and entry["token"] in casks:
                     continue  # Homebrew manages it
+                used = self.runner.run(["mdls", "-name", "kMDItemLastUsedDate", "-raw", app["path"]], timeout=20)
                 base = dict(source=self.name, kind="app", name=app["name"], installed=app["version"],
-                            meta={"path": app["path"], "bundle_id": app["bundle_id"]})
+                            last_used=parse_last_used(used.out) if used.ok else None,
+                            meta={"path": app["path"], "bundle_id": app["bundle_id"], "app_store": app["app_store"]})
                 if app["app_store"]:
                     items.append(Item(**base, managed_by="App Store",
                                       latest=mas.get(app["name"].lower(), app["version"]),
@@ -109,3 +127,20 @@ class AppsSource(Source):
                     f"Open {item.name} so it can update itself to {item.latest}. {how}",
                     "Opening an app changes nothing by itself.")
         return None
+
+    def uninstall_for(self, item: Item):
+        bundle, path = item.meta.get("bundle_id", ""), item.meta.get("path", "")
+        if bundle.startswith("com.apple.") and not item.meta.get("app_store"):
+            raise SourceError("Part of macOS.")
+        if not path.endswith(".app"):
+            raise SourceError("Couldn't find where the app is.")
+        return (["osascript", *TRASH, path], None,
+                f"Move {item.name} to the Trash. Its settings and documents stay. "
+                "If the app was installed for all users, Finder asks for your password.",
+                "Undo moves it back from the Trash, as long as the Trash hasn't been emptied.")
+
+    def undo_after_uninstall(self, item: Item, output: str) -> list[str] | None:
+        trashed = output.strip().splitlines()[-1].rstrip("/") if output.strip() else ""
+        if not trashed.endswith(".app"):
+            return None
+        return ["osascript", *PUT_BACK, trashed, str(Path(item.meta["path"]).parent)]

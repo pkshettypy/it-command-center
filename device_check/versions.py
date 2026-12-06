@@ -9,6 +9,7 @@ def numbers(v: str | None) -> tuple[int, ...]:
     if not v:
         return ()
     v = v.split(",")[0].split(" (")[0].strip()
+    v = re.sub(r"^\d+:", "", v)             # Debian epoch, e.g. 1:2.3 -> 2.3
     out: list[int] = []
     for part in re.split(r"[.\-_ ]", v):
         m = re.match(r"\d+", part)
@@ -39,9 +40,11 @@ def change_kind(installed: str | None, latest: str | None) -> str:
     if not a or not b:
         return "unknown"
     if a[0] >= 1000 or b[0] >= 1000:   # date-style versions (2024.12.14, 20240722)
-        return "minor" if a != b else "none"
+        return "minor" if a != b else ("patch" if installed != latest else "none")
     if a[0] != b[0]:
         return "major"
     if a[1:2] != b[1:2]:
         return "minor"
-    return "patch" if a != b else "none"
+    if a != b or installed != latest:      # e.g. Ubuntu's 3.0.2-0ubuntu1.14 -> 1.15
+        return "patch"
+    return "none"

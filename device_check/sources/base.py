@@ -17,6 +17,7 @@ class SourceError(Exception):
 class Source:
     name = "base"
     label = "Base"
+    batchable = True       # can its upgrades go in "Upgrade all low-risk"? (False when each needs admin rights)
 
     def __init__(self, runner: Runner):
         self.runner = runner
@@ -34,6 +35,24 @@ class Source:
 
     def fix_for(self, item: Item) -> tuple[str, list[str], list[str] | None, str, str] | None:
         """(fix kind, command, undo command, what will happen, how to undo), or None."""
+        return None
+
+    def uninstall_for(self, item: Item) -> tuple[list[str], list[str] | None, str, str]:
+        """(command, undo command, what will happen, how to undo).
+        Raises SourceError with a plain reason when it isn't safe to remove."""
+        raise SourceError("Can't be uninstalled from here.")
+
+    def check_uninstall(self, item: Item) -> None:
+        """Slower checks run only when someone asks to remove this item (may run commands).
+        Raises SourceError with a plain reason to refuse."""
+        return None
+
+    def upgrade_all_terminal(self, items: list[Item]) -> str | None:
+        """One command that upgrades everything from this source, for a terminal window."""
+        return None
+
+    def undo_after_uninstall(self, item: Item, output: str) -> list[str] | None:
+        """For removals whose undo depends on what happened (e.g. where the Trash put it)."""
         return None
 
 

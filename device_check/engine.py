@@ -1,11 +1,17 @@
 """Turns the inventory into findings, and findings into a short list of suggestions."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from .models import SEVERITY_ORDER, Finding, Item, Severity
 from .sources.base import Source, SourceError
 from .versions import change_kind
 
-SOURCE_LABEL = {"macos": "macOS", "apps": "Apps", "homebrew": "Homebrew", "pip": "Python", "npm": "Node.js"}
+SOURCE_LABEL = {"macos": "macOS", "apps": "Apps", "homebrew": "Homebrew", "pip": "Python", "npm": "Node.js",
+                "windows_update": "Windows Update", "winget": "Windows apps", "apt": "Ubuntu (apt)", "snap": "Snap"}
+SYSTEM_SOURCES = {"macos", "windows_update"}
+SYSTEM_WHY = {"macos": "Apple system updates often fix security holes that are already being used by attackers.",
+              "windows_update": "Windows security updates often fix holes that are already being used by attackers."}
 
 
 def findings_for(items: list[Item], vulns: dict[str, list[str]], sources: dict[str, Source],
@@ -15,14 +21,21 @@ def findings_for(items: list[Item], vulns: dict[str, list[str]], sources: dict[s
         v = vulns.get(it.key, [])
         if not it.outdated and not v:
             continue
-        change = "system" if it.source == "macos" else change_kind(it.installed, it.latest) if it.outdated else "none"
+        system = it.source in SYSTEM_SOURCES
+        change = "system" if system else change_kind(it.installed, it.latest) if it.outdated else "none"
         newer = f"{it.installed} → {it.latest}"
+        vendor_security = bool(it.meta.get("security"))
 
-        if it.source == "macos":
+        if system:
             sev = Severity.high if it.meta.get("recommended", True) else Severity.medium
             title = "System update available"
-            detail = (f"{it.name} {it.latest} is ready to install (you have {it.installed}). "
-                      "Apple system updates often fix security holes that are already being used by attackers.")
+            ready = f"{it.name} {it.latest} is ready to install (you have {it.installed})." if it.source == "macos" \
+                else f"{it.name} is ready to install."
+            detail = f"{ready} {SYSTEM_WHY[it.source]}"
+        elif vendor_security:
+            sev = Severity.high
+            title = "Security update"
+            detail = f"{newer}. Ubuntu marked this as a security fix."
         elif v:
             sev = Severity.high
             title = "Known security issue"
@@ -68,15 +81,36 @@ def findings_for(items: list[Item], vulns: dict[str, list[str]], sources: dict[s
         out.append(Finding(
             id=Finding.make_id(it.key), source=it.source, kind=it.kind, name=it.name, installed=it.installed,
             latest=it.latest, severity=sev, change=change, title=title, detail=detail, vulns=v,
+            security=bool(v) or vendor_security, system=system, batchable=getattr(src, "batchable", True),
             fix=fix, fix_note=fix_note,
         ))
-    out.sort(key=lambda f: (SEVERITY_ORDER[f.severity.value], f.source != "macos", f.source, f.name.lower()))
+    out.sort(key=lambda f: (SEVERITY_ORDER[f.severity.value], not f.system, f.source, f.name.lower()))
+    return out
+
+
+UNUSED_DAYS = 90
+
+
+def unused(items: list[Item], now: datetime | None = None) -> list[Item]:
+    """Probably not needed: apps not opened for 90+ days, and Homebrew packages that were only
+    installed for something else and that nothing uses any more."""
+    now = now or datetime.now(timezone.utc)
+    out = []
+    for it in items:
+        if it.source in ("homebrew", "apt") and it.meta.get("orphan"):
+            out.append(it)
+        elif it.source == "apps" and it.last_used and it.managed_by != "Apple":
+            try:
+                if now - datetime.fromisoformat(it.last_used) >= timedelta(days=UNUSED_DAYS):
+                    out.append(it)
+            except ValueError:
+                pass
     return out
 
 
 def low_risk(f: Finding) -> bool:
     """Safe to batch: an automatic patch/minor upgrade, or any upgrade that fixes a security issue."""
-    return f.fix == "upgrade" and (f.change in ("patch", "minor") or bool(f.vulns))
+    return f.fix == "upgrade" and f.batchable and (f.change in ("patch", "minor") or f.security)
 
 
 def summarize(items: list[Item], findings: list[Finding]) -> dict:
@@ -89,37 +123,61 @@ def summarize(items: list[Item], findings: list[Finding]) -> dict:
     return {
         "installed": len(items),
         "need_attention": len(findings),
-        "security": sum(1 for f in findings if f.vulns),
-        "system_updates": sum(1 for f in findings if f.source == "macos"),
+        "security": sum(1 for f in findings if f.security),
+        "system_updates": sum(1 for f in findings if f.system or f.source == "apt"),
         "major": sum(1 for f in findings if f.change == "major"),
         "low_risk": sum(1 for f in findings if low_risk(f)),
+        "unused": len(unused(items)),
         "per_source": per_source,
     }
 
 
-def brief(findings: list[Finding], summary: dict) -> dict:
+def _names(xs: list, n: int = 5) -> str:
+    return ", ".join(x.name for x in xs[:n]) + (" and more" if len(xs) > n else "")
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'s' if n != 1 else ''}"
+
+
+def brief(findings: list[Finding], summary: dict, items: list[Item] | None = None) -> dict:
     steps = []
-    sysu = [f for f in findings if f.source == "macos"]
-    if sysu:
-        steps.append({"step": f"Install the macOS update ({sysu[0].name} {sysu[0].latest})",
+    mac = [f for f in findings if f.source == "macos"]
+    if mac:
+        steps.append({"step": f"Install the macOS update ({mac[0].name} {mac[0].latest})",
                       "why": "System updates carry the most important security fixes. Needs a restart."})
-    vul = [f for f in findings if f.vulns]
+    win = [f for f in findings if f.source == "windows_update"]
+    if win:
+        steps.append({"step": f"Install {_plural(len(win), 'Windows update')} from Settings > Windows Update",
+                      "why": "System updates carry the most important security fixes. May need a restart."})
+    apt = [f for f in findings if f.source == "apt"]
+    if apt:
+        sec = sum(1 for f in apt if f.security)
+        steps.append({"step": f"Install {_plural(len(apt), 'Ubuntu update')}" + (f" ({sec} security)" if sec else ""),
+                      "why": "They need your password: use “Run all in Terminal” below, or Ubuntu's Software Updater."})
+    vul = [f for f in findings if f.security and not f.system and f.source != "apt"]
     if vul:
-        names = ", ".join(f.name for f in vul[:5]) + (" and more" if len(vul) > 5 else "")
-        steps.append({"step": f"Upgrade {len(vul)} package{'s' if len(vul) != 1 else ''} with known security issues",
-                      "why": names})
-    safe = [f for f in findings if low_risk(f) and not f.vulns]
+        steps.append({"step": f"Upgrade {_plural(len(vul), 'package')} with known security issues", "why": _names(vul)})
+    safe = [f for f in findings if low_risk(f) and not f.security]
     if safe:
-        steps.append({"step": f"Run the {len(safe)} small updates in one batch",
+        steps.append({"step": f"Run the {len(safe)} small updates in one batch" if len(safe) != 1 else "Run the 1 small update",
                       "why": "Patch and minor updates rarely break anything. Use “Upgrade all low-risk”."})
-    major = [f for f in findings if f.change == "major" and f.fix]
+    major = [f for f in findings if f.change == "major" and f.fix and f.source != "apt"]
     if major:
-        steps.append({"step": f"Review {len(major)} major upgrade{'s' if len(major) != 1 else ''} one at a time",
-                      "why": ", ".join(f.name for f in major[:5]) + (" and more" if len(major) > 5 else "")})
+        steps.append({"step": f"Review {_plural(len(major), 'major upgrade')} one at a time", "why": _names(major)})
     apps = [f for f in findings if f.source == "apps"]
     if apps:
-        steps.append({"step": f"Open {len(apps)} app{'s' if len(apps) != 1 else ''} so they update themselves",
-                      "why": ", ".join(f.name for f in apps[:5])})
+        steps.append({"step": f"Open {_plural(len(apps), 'app')} so they update themselves", "why": _names(apps)})
+    idle = unused(items or [])
+    idle_apps = [i for i in idle if i.source == "apps"]
+    orphans = [i for i in idle if i.source in ("homebrew", "apt")]
+    if idle_apps:
+        steps.append({"step": f"Uninstall {_plural(len(idle_apps), 'app')} you haven't opened in 3+ months, "
+                              f"if you don't need {'them' if len(idle_apps) != 1 else 'it'}", "why": _names(idle_apps)})
+    if orphans:
+        where = " and ".join(sorted({SOURCE_LABEL[i.source].split(" ")[0] for i in orphans}))
+        steps.append({"step": f"Remove {_plural(len(orphans), where + ' package')} nothing uses any more",
+                      "why": "Left behind by other packages. " + _names(orphans)})
     n = summary["need_attention"]
     headline = (f"{n} of {summary['installed']} installed items need attention" if n
                 else f"All {summary['installed']} installed items are up to date")

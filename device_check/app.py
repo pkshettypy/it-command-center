@@ -23,6 +23,7 @@ ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 class Body(BaseModel):
     reason: str = ""
     finding_ids: list[str] = []
+    fix: str = "upgrade"          # upgrade | uninstall
 
 
 def create_app(service: Service, token: str | None = None) -> FastAPI:
@@ -63,9 +64,24 @@ def create_app(service: Service, token: str | None = None) -> FastAPI:
         started = svc.start_scan(actor)
         return {"started": started, **svc.snapshot()}
 
-    @app.post("/api/findings/{finding_id}/propose")
-    def propose(finding_id: str):
-        return guarded(svc.propose, finding_id, actor)
+    @app.post("/api/items/{item_id}/propose")
+    @app.post("/api/findings/{item_id}/propose")
+    def propose(item_id: str, body: Body | None = None):
+        fix = body.fix if body else "upgrade"
+        if fix not in ("upgrade", "uninstall"):
+            raise HTTPException(status_code=400, detail="fix must be upgrade or uninstall")
+        return guarded(svc.propose, item_id, actor, fix)
+
+    @app.post("/api/actions/{action_id}/terminal")
+    def terminal(action_id: str):
+        return guarded(svc.open_terminal, action_id, actor)
+
+    @app.post("/api/sources/{source}/terminal")
+    def bulk_terminal(source: str):
+        try:
+            return svc.open_bulk_terminal(source, actor)
+        except ActionError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
 
     @app.post("/api/actions/{action_id}/approve")
     def approve(action_id: str):

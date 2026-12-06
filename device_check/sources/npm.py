@@ -49,3 +49,11 @@ class NpmSource(Source):
                 [self.npm, "install", "-g", f"{n}@{item.installed}"],
                 f"Install {item.name}@{item.latest} globally (now {item.installed}).",
                 f"Undo reinstalls {item.name}@{item.installed}.")
+
+    def uninstall_for(self, item: Item):
+        if item.name == "npm":
+            raise SourceError("npm installs Node.js packages; removing it would break that.")
+        n = safe(item.name)
+        return ([self.npm, "uninstall", "-g", n], [self.npm, "install", "-g", f"{n}@{item.installed}"],
+                f"Remove the global {item.name}@{item.installed}.",
+                f"Undo reinstalls {item.name}@{item.installed}.")

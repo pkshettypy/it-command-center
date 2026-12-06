@@ -186,8 +186,12 @@ def test_failure_gives_a_useful_hint(tmp_path, apps_dir):
     svc = make_service(tmp_path, apps_dir, runner=runner)
     svc.run_scan("test")
     a = svc.approve(svc.propose(by_name(svc, "left-pad").id, "pk").id, "pk", wait=True)
-    assert a.status == "failed" and "sudo" in a.result
-    assert "virtual environment" in failure_hint(["pip3"], "error: externally-managed-environment", 1)
+    assert a.status == "failed" and "admin rights" in a.result
+    assert a.terminal_command == "sudo /bin/npm install -g left-pad@1.3.0"
+    svc.open_terminal(a.id, "pk")
+    opened = svc.runner.calls[-1]
+    assert opened[0] == "osascript" and opened[-1] == a.terminal_command   # passed as an argument, not script text
+    assert failure_hint(["pip3"], "error: externally-managed-environment", 1)[1] is None
 
 
 def test_batch_only_takes_low_risk(tmp_path, apps_dir):
@@ -240,3 +244,113 @@ def test_api_scan_and_fix_flow(tmp_path, apps_dir):
         time.sleep(0.02)
     assert svc.actions.get(a["id"]).status.value == "done"
     assert client.get("/api/audit", headers=h).json()["intact"]
+
+
+# ---- dependencies upgraded along the way --------------------------------
+def test_upgraded_with_another_package_counts_as_done(tmp_path, apps_dir):
+    svc = make_service(tmp_path, apps_dir)
+    svc.run_scan("test")
+    a = svc.propose(by_name(svc, "openssl@3").id, "pk")
+    svc.runner.versions["openssl@3"] = "3.3.2"              # brew upgraded it for something else
+    a = svc.approve(a.id, "pk", wait=True)
+    assert a.status == "done" and "along with another package" in a.result
+    assert not any(c[1:2] == ["upgrade"] for c in svc.runner.calls)
+
+
+# ---- uninstall ---------------------------------------------------------
+def item_id(svc, name):
+    from device_check.models import Finding
+    return next(Finding.make_id(i.key) for i in svc.items if i.name == name)
+
+
+def test_uninstall_rules(tmp_path, apps_dir):
+    svc = make_service(tmp_path, apps_dir)
+    svc.run_scan("test")
+    can = {i["name"]: (i["can_uninstall"], i["uninstall_note"]) for i in svc.snapshot()["items"]}
+    assert can["jq"] == (True, "")                                     # you asked for it, nothing needs it
+    assert can["openssl@3"][0] is False and "need it" in can["openssl@3"][1]
+    assert can["firefox"][0] is True                                   # casks are apps
+    assert can["requests"][0] is True
+    assert can["pip"] == (False, "Python needs it to install packages.")
+    assert can["npm"][0] is False and can["left-pad"][0] is True
+    assert can["Safari"] == (False, "Part of macOS.")
+    assert can["Keynote"][0] is True                                   # App Store app
+    assert "macOS" not in [n for n, (ok, _) in can.items() if ok]
+
+
+def test_protected_items_cannot_be_uninstalled(tmp_path, apps_dir):
+    svc = make_service(tmp_path, apps_dir, protected={"jq"})
+    svc.run_scan("test")
+    with pytest.raises(ActionError):
+        svc.propose(item_id(svc, "jq"), "pk", fix="uninstall")
+
+
+def test_uninstall_needs_approval_and_can_be_undone(tmp_path, apps_dir):
+    svc = make_service(tmp_path, apps_dir)
+    svc.run_scan("test")
+    a = svc.propose(item_id(svc, "requests"), "pk", fix="uninstall")
+    assert a.status == "proposed" and a.fix == "uninstall" and "requests" not in svc.runner.removed
+    a = svc.approve(a.id, "pk", wait=True)
+    assert a.status == "done" and a.result == "Removed." and "requests" in svc.runner.removed
+    a = svc.undo(a.id, "pk", wait=True)
+    assert a.status == "undone" and "requests" not in svc.runner.removed and svc.runner.versions["requests"] == "2.31.0"
+
+
+def test_homebrew_uninstall_refuses_dependencies(tmp_path, apps_dir):
+    svc = make_service(tmp_path, apps_dir)
+    svc.run_scan("test")
+    with pytest.raises(ActionError, match="need it"):
+        svc.propose(item_id(svc, "openssl@3"), "pk", fix="uninstall")
+    a = svc.approve(svc.propose(item_id(svc, "jq"), "pk", fix="uninstall").id, "pk", wait=True)
+    assert a.status == "done" and ["/bin/brew", "uninstall", "--formula", "jq"] in svc.runner.calls
+
+
+def test_app_goes_to_trash_and_undo_puts_it_back(tmp_path, apps_dir):
+    svc = make_service(tmp_path, apps_dir)
+    svc.run_scan("test")
+    a = svc.approve(svc.propose(item_id(svc, "Spotify"), "pk", fix="uninstall").id, "pk", wait=True)
+    assert a.status == "done" and not (apps_dir / "Spotify.app").exists()
+    assert a.undo_command and a.undo_command[-2].endswith(".Trash/Spotify.app")
+    a = svc.undo(a.id, "pk", wait=True)
+    assert a.status == "undone" and (apps_dir / "Spotify.app").exists()
+
+
+def test_uninstall_skips_if_already_gone(tmp_path, apps_dir):
+    svc = make_service(tmp_path, apps_dir)
+    svc.run_scan("test")
+    a = svc.propose(item_id(svc, "left-pad"), "pk", fix="uninstall")
+    svc.runner.removed.add("left-pad")
+    a = svc.approve(a.id, "pk", wait=True)
+    assert a.status == "skipped" and not any(c[1:2] == ["uninstall"] for c in svc.runner.calls)
+
+
+def test_probably_not_needed(tmp_path, apps_dir):
+    svc = make_service(tmp_path, apps_dir)
+    snap = svc.run_scan("test")
+    flagged = {i["name"] for i in snap["items"] if i["unused"]}
+    assert flagged == {"Spotify", "postgresql@16"}                    # not opened in a year; a leftover dependency
+    steps = " ".join(p["step"] for p in snap["brief"]["priorities"])
+    assert "haven't opened in 3+ months" in steps and "nothing uses any more" in steps
+
+
+def test_api_uninstall_flow(tmp_path, apps_dir):
+    svc = make_service(tmp_path, apps_dir)
+    svc.run_scan("test")
+    client = TestClient(create_app(svc, token="t"), base_url="http://127.0.0.1:8710")
+    h = {"X-Device-Check-Token": "t"}
+    r = client.post(f"/api/items/{item_id(svc, 'jq')}/propose", headers=h, json={"fix": "uninstall"})
+    assert r.status_code == 200 and r.json()["fix"] == "uninstall"
+    assert client.post(f"/api/items/{item_id(svc, 'jq')}/propose", headers=h, json={"fix": "rm -rf"}).status_code == 400
+    assert client.post(f"/api/items/{item_id(svc, 'pip')}/propose", headers=h, json={"fix": "uninstall"}).status_code == 400
+
+
+def test_unknown_dependencies_mean_no_uninstall(tmp_path, apps_dir):
+    runner = FakeRunner()
+    runner.fail["brew leaves"] = Result(1, "", "Error: something broke")
+    svc = make_service(tmp_path, apps_dir, runner=runner)
+    svc.run_scan("test")
+    can = {i["name"]: i["can_uninstall"] for i in svc.snapshot()["items"]}
+    assert can["jq"] is False and can["firefox"] is True              # formulae blocked, casks still fine
+    old = Item(source="homebrew", kind="formula", name="jq", installed="1.7.1")   # saved before this feature
+    with pytest.raises(SourceError):
+        HomebrewSource(FakeRunner()).uninstall_for(old)

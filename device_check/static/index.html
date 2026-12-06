@@ -104,11 +104,12 @@ $("scanbtn").onclick = async () => {
   try { state = await api("/api/scan", {}); render(); load(); } catch (e) { toast(e.message); }
 };
 
-async function act(kind, id) {
+async function act(kind, id, fix) {
   try {
-    const path = kind === "propose" ? `/api/findings/${id}/propose` : `/api/actions/${id}/${kind}`;
-    await api(path, {});
+    const path = kind === "propose" ? `/api/items/${id}/propose` : `/api/actions/${id}/${kind}`;
+    await api(path, kind === "propose" ? {fix: fix || "upgrade"} : {});
     if (kind === "approve") toast("Started. You can keep using the page.");
+    if (kind === "terminal") toast("Terminal is open with the command. Type your password there, then Scan now.");
     await load();
   } catch (e) { toast(e.message); }
 }
@@ -123,12 +124,14 @@ async function batch() {
   catch (e) { toast(e.message); }
 }
 
+function bindActs() { document.querySelectorAll("[data-do]").forEach(el => el.onclick = () => act(el.dataset.do, el.dataset.id, el.dataset.fix)); }
+const ago = (iso) => { const d = Math.floor((Date.now() - new Date(iso)) / 864e5); return d < 1 ? "today" : d === 1 ? "yesterday" : d < 60 ? `${d} days ago` : `${Math.round(d / 30)} months ago`; };
 const LABEL = () => Object.fromEntries(state.sources.map(s => [s.name, s.label]));
 
 function render() {
   const m = state.machine;
   $("machine").textContent = `${m.os} · ${m.user}`;
-  $("lastscan").innerHTML = state.scanning ? `<span class="spin"></span>Scanning this Mac… this can take a minute`
+  $("lastscan").innerHTML = state.scanning ? `<span class="spin"></span>Scanning this computer… this can take a minute`
     : state.last_scan ? "Last scan " + esc(new Date(state.last_scan).toLocaleString()) : "Not scanned yet";
   $("scanbtn").disabled = state.scanning;
 
@@ -147,6 +150,13 @@ function render() {
     ${b.priorities.length ? `<div class="muted">Suggested order:</div><ol>${b.priorities.map(p => `<li><b>${esc(p.step)}</b> <span class="muted">${esc(p.why)}</span></li>`).join("")}</ol>` : ""}
     ${state.low_risk_ids.length ? `<div class="row-actions" style="margin-top:10px"><button class="primary" id="batchbtn" ${state.busy ? "disabled" : ""}>Upgrade all low-risk (${state.low_risk_ids.length})</button>
       <span class="muted" style="align-self:center">Patch and minor updates, plus anything fixing a security issue. You'll see the list first.</span></div>` : ""}`;
+  if (b && state.bulk_terminal.length) $("brief").insertAdjacentHTML("beforeend", `<div class="row-actions" style="margin-top:10px">
+      ${state.bulk_terminal.map(x => `<button data-bulk="${esc(x.source)}">Run all ${esc(x.label)} updates in Terminal (${x.count})</button>`).join("")}
+      <span class="muted" style="align-self:center">Opens a terminal with <code>${esc(state.bulk_terminal.map(x => x.command).join("; "))}</code> ready; you type your password there.</span></div>`);
+  document.querySelectorAll("[data-bulk]").forEach(el => el.onclick = async () => {
+    try { await api(`/api/sources/${encodeURIComponent(el.dataset.bulk)}/terminal`, {}); toast("Terminal is open. Type your password there, then Scan now."); }
+    catch (e) { toast(e.message); }
+  });
   if ($("batchbtn")) $("batchbtn").onclick = batch;
 
   const tabs = [["attention", `Needs attention (${state.findings.length})`], ["all", `Everything installed (${state.items.length})`],
@@ -158,7 +168,9 @@ function render() {
   if (tab === "attention" || tab === "all") {
     const counts = {all: list.length};
     list.forEach(x => counts[x.source] = (counts[x.source] || 0) + 1);
-    $("chips").innerHTML = [["all", "All"], ...state.sources.map(x => [x.name, x.label])]
+    counts.unused = list.filter(x => x.unused).length;
+    if (tab !== "all" && source === "unused") source = "all";
+    $("chips").innerHTML = [["all", "All"], ...state.sources.map(x => [x.name, x.label]), ...(tab === "all" ? [["unused", "Probably not needed"]] : [])]
       .map(([k, l]) => `<button class="${source === k ? "on" : ""}" data-src="${k}">${esc(l)} ${counts[k] || 0}</button>`).join("")
       + `<span class="spacer"></span><input id="q" placeholder="Search" value="${esc(query)}" size="18">`;
     document.querySelectorAll("[data-src]").forEach(el => el.onclick = () => { source = el.dataset.src; render(); });
@@ -172,25 +184,29 @@ function render() {
 
 function filtered(list) {
   const q = query.trim().toLowerCase();
-  return list.filter(x => (source === "all" || x.source === source) && (!q || x.name.toLowerCase().includes(q)));
+  return list.filter(x => (source === "all" || x.source === source || (source === "unused" && x.unused)) && (!q || x.name.toLowerCase().includes(q)));
 }
 
 function renderTable() {
-  if (!state.last_scan) { $("view").innerHTML = `<div class="card empty">${state.scanning ? "Scanning apps, Homebrew, Python, Node.js and macOS updates…" : "Press Scan now."}</div>`; return; }
+  if (!state.last_scan) { $("view").innerHTML = `<div class="card empty">${state.scanning ? "Scanning installed software and system updates…" : "Press Scan now."}</div>`; return; }
   const L = LABEL();
   if (tab === "all") {
     const rows = filtered(state.items);
-    $("view").innerHTML = rows.length ? `<table><thead><tr><th>Name</th><th>From</th><th>Installed</th><th>Latest</th><th>Status</th></tr></thead><tbody>
+    $("view").innerHTML = rows.length ? `<table><thead><tr><th>Name</th><th>From</th><th>Installed</th><th>Latest</th><th>Status</th><th>Remove</th></tr></thead><tbody>
       ${rows.map(i => `<tr><td><b>${esc(i.name)}</b><div class="sys">${esc(i.kind)}</div></td><td class="sys">${esc(L[i.source] || i.source)}${i.managed_by && i.source === "apps" ? "<br>" + esc(i.managed_by) : ""}</td>
         <td class="ver">${esc(i.installed)}</td><td class="ver">${esc(i.latest ?? "unknown")}</td>
-        <td>${i.outdated ? `<span class="medium pill">Update available</span>` : i.latest ? `<span class="ok">Up to date</span>` : `<span class="muted">${esc(i.note || "Can't check")}</span>`}</td></tr>`).join("")}
+        <td>${i.outdated ? `<span class="medium pill">Update available</span>` : i.latest ? `<span class="ok">Up to date</span>` : `<span class="muted">${esc(i.note || "Can't check")}</span>`}
+          ${i.source === "apps" ? `<div class="sys">${i.last_used ? "Opened " + esc(ago(i.last_used)) : "No record of opening it"}</div>` : ""}
+          ${i.unused ? `<div class="sys medium">${i.source === "apps" ? "Not opened in 3+ months" : "Nothing uses it any more"}</div>` : ""}</td>
+        <td>${actionCell(i, null, i.uninstall_note)}</td></tr>`).join("")}
       </tbody></table>` : `<div class="card empty">Nothing here.</div>`;
+    bindActs();
     return;
   }
   const rows = filtered(state.findings);
   if (!rows.length) { $("view").innerHTML = `<div class="card empty">${state.findings.length ? "Nothing matches." : "Everything is up to date."}</div>`; return; }
   $("view").innerHTML = `<table><thead><tr><th>Severity</th><th>What</th><th>Version</th><th>Fix</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table>`;
-  document.querySelectorAll("[data-do]").forEach(el => el.onclick = () => act(el.dataset.do, el.dataset.id));
+  bindActs();
 }
 
 function vulnLinks(v) {
@@ -198,19 +214,29 @@ function vulnLinks(v) {
   return `<div class="sys">${v.slice(0, 4).map(id => `<a href="https://osv.dev/vulnerability/${encodeURIComponent(id)}" target="_blank" rel="noopener noreferrer">${esc(id)}</a>`).join(" · ")}${v.length > 4 ? ` +${v.length - 4}` : ""}</div>`;
 }
 
-function fixCell(f) {
-  const a = f.action, label = f.fix === "open" ? "Open" : "Upgrade";
-  const again = f.fix ? `<button data-do="propose" data-id="${f.id}">${label}</button>` : "";
-  if (!a) return f.fix ? again : `<span class="muted">${esc(f.fix_note || "Update it by hand.")}</span>`;
+// One cell for an item or finding: its latest action if any, else the buttons it allows.
+// fix: "upgrade" | "open" | null. note: shown when there's nothing to press.
+function actionCell(x, fix, note) {
+  const a = x.action, label = fix === "open" ? "Open" : "Upgrade";
+  const buttons = (fixLabel) => {
+    const b = (fix ? `<button data-do="propose" data-fix="upgrade" data-id="${x.id}">${fixLabel}</button>` : "")
+            + (x.can_uninstall ? `<button class="danger" data-do="propose" data-fix="uninstall" data-id="${x.id}">Uninstall</button>` : "");
+    return b ? `<div class="row-actions">${b}</div>` : "";
+  };
+  const idle = () => buttons(label) || `<span class="muted">${esc(note || "")}</span>`;
+  if (!a) return idle();
+  const removing = a.fix === "uninstall";
+  const shown = esc(a.command.filter(c => c !== "-e" && !c.startsWith("on run") && !c.startsWith("tell ") && !c.startsWith("return ") && c !== "end run").join(" "));
   switch (a.status) {
-    case "proposed": return `<div class="preview"><b>What will happen:</b> ${esc(a.preview)}<br><code>${esc(a.command.join(" "))}</code><br><span class="muted">${esc(a.undo_hint)}</span></div>
-      <div class="row-actions"><button class="primary" data-do="approve" data-id="${a.id}">Approve and run</button><button data-do="reject" data-id="${a.id}">Cancel</button></div>`;
+    case "proposed": return `<div class="preview"><b>What will happen:</b> ${esc(a.preview)}<br><code>${shown}</code><br><span class="muted">${esc(a.undo_hint)}</span></div>
+      <div class="row-actions"><button class="${removing ? "danger" : "primary"}" data-do="approve" data-id="${a.id}">${removing ? "Approve and remove" : "Approve and run"}</button><button data-do="reject" data-id="${a.id}">Cancel</button></div>`;
     case "queued": return `<span class="muted"><span class="spin"></span>Waiting its turn…</span>`;
-    case "running": return `<span class="muted"><span class="spin"></span>${f.fix === "open" ? "Opening…" : "Upgrading…"}</span>`;
+    case "running": return `<span class="muted"><span class="spin"></span>${removing ? "Removing…" : a.fix === "open" ? "Opening…" : "Upgrading…"}</span>`;
     case "undoing": return `<span class="muted"><span class="spin"></span>Undoing…</span>`;
-    case "done": return `<span class="ok">${esc(a.result)}</span>${a.undo_command ? `<div class="row-actions"><button class="danger" data-do="undo" data-id="${a.id}">Undo</button></div>` : ""}`;
-    case "failed": case "undo_failed": return `<span class="bad">${esc(a.result)}</span>${a.output ? `<details><summary class="sys">Output</summary><pre>${esc(a.output)}</pre></details>` : ""}<div class="row-actions">${again.replace(label, "Try again")}</div>`;
-    default: return `<span class="muted">${esc(a.result || a.status)}</span><div class="row-actions">${again}</div>`;
+    case "done": return `<span class="ok">${esc(a.result)}</span>${a.undo_command ? `<div class="row-actions"><button data-do="undo" data-id="${a.id}">Undo</button></div>` : ""}`;
+    case "failed": case "undo_failed": return `<span class="bad">${esc(a.result)}</span>${a.output ? `<details><summary class="sys">Output</summary><pre>${esc(a.output)}</pre></details>` : ""}
+      ${a.terminal_command ? `<div class="row-actions"><button class="primary" data-do="terminal" data-id="${a.id}">Run in Terminal</button></div>` : ""}${buttons("Try again")}`;
+    default: return `<span class="muted">${esc(a.result || a.status)}</span>${idle()}`;
   }
 }
 
@@ -220,18 +246,18 @@ function row(f) {
     <td><b>${esc(f.name)}</b> <span class="sys">${esc(L[f.source] || f.source)}${["formula", "cask"].includes(f.kind) ? " " + esc(f.kind) : ""}</span>
       <div>${esc(f.title)}</div><div class="muted">${esc(f.detail)}</div>${vulnLinks(f.vulns)}</td>
     <td class="ver">${esc(f.installed)}<br><span class="muted">→ ${esc(f.latest ?? "?")}</span>${f.change && !["none", "system", "unknown"].includes(f.change) ? `<div class="sys">${esc(f.change)}</div>` : ""}</td>
-    <td>${fixCell(f)}</td></tr>`;
+    <td>${actionCell(f, f.fix, f.fix_note || "Update it by hand.")}</td></tr>`;
 }
 
 function renderChanges() {
-  if (!state.actions.length) { $("view").innerHTML = `<div class="card empty">No changes yet. Approved upgrades show up here, with Undo where possible.</div>`; return; }
+  if (!state.actions.length) { $("view").innerHTML = `<div class="card empty">No changes yet. Approved upgrades and removals show up here, with Undo where possible.</div>`; return; }
   $("view").innerHTML = `<table><thead><tr><th>When</th><th>What</th><th>Status</th><th></th></tr></thead><tbody>
     ${state.actions.map(a => `<tr><td class="sys">${esc(new Date(a.created_at).toLocaleString())}</td>
-      <td><b>${esc(a.name)}</b> <span class="sys">${esc(a.from_version)} → ${esc(a.to_version ?? "")}</span><div><code>${esc(a.command.join(" "))}</code></div></td>
+      <td><b>${esc(a.name)}</b> <span class="sys">${a.fix === "uninstall" ? "remove " + esc(a.from_version) : esc(a.from_version) + " → " + esc(a.to_version ?? "")}</span><div><code>${esc(a.command.filter(c => c !== "-e" && !c.startsWith("on run") && !c.startsWith("tell ") && !c.startsWith("return ") && c !== "end run").join(" "))}</code></div></td>
       <td><span class="${["done", "undone"].includes(a.status) ? "ok" : ["failed", "undo_failed"].includes(a.status) ? "bad" : "muted"}">${esc(a.status.replace("_", " "))}</span><div class="muted">${esc(a.result)}</div></td>
-      <td>${a.status === "done" && a.undo_command ? `<button class="danger" data-do="undo" data-id="${a.id}">Undo</button>` : ""}</td></tr>`).join("")}
+      <td>${a.status === "done" && a.undo_command ? `<button data-do="undo" data-id="${a.id}">Undo</button>` : ""}${["failed", "undo_failed"].includes(a.status) && a.terminal_command ? `<button class="primary" data-do="terminal" data-id="${a.id}">Run in Terminal</button>` : ""}</td></tr>`).join("")}
     </tbody></table>`;
-  document.querySelectorAll("[data-do]").forEach(el => el.onclick = () => act(el.dataset.do, el.dataset.id));
+  bindActs();
 }
 
 async function renderLog() {

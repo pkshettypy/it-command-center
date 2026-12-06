@@ -6,14 +6,19 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import platforms
 from .catalog import CaskCatalog
 from .runner import Runner
 from .sources.apps import AppsSource
+from .sources.apt import AptSource
 from .sources.base import Source
 from .sources.homebrew import HomebrewSource
 from .sources.macos import MacOSSource
 from .sources.npm import NpmSource
 from .sources.pip import PipSource
+from .sources.snap import SnapSource
+from .sources.windows_update import WindowsUpdateSource
+from .sources.winget import WingetSource
 
 HERE = Path(__file__).resolve().parent.parent
 
@@ -37,7 +42,7 @@ class Config:
     app_catalog: bool = True
     notify: bool = True
     rescan_hours: float = 6.0
-    pip: str = "pip3"
+    pip: str = ""                 # empty: the first of pip3 / pip on PATH
     app_dirs: list[Path] = field(default_factory=lambda: [Path("/Applications"), Path.home() / "Applications"])
     open_browser: bool = True
 
@@ -53,18 +58,26 @@ def load_config() -> Config:
         app_catalog=_flag("DEVICE_CHECK_APP_CATALOG", True),
         notify=_flag("DEVICE_CHECK_NOTIFY", True),
         rescan_hours=float(_env("DEVICE_CHECK_RESCAN_HOURS", "6")),
-        pip=_env("DEVICE_CHECK_PIP", "pip3"),
+        pip=_env("DEVICE_CHECK_PIP"),
         open_browser=_flag("DEVICE_CHECK_OPEN_BROWSER", True),
     )
 
 
-def build_sources(cfg: Config, runner: Runner) -> list[Source]:
+def build_sources(cfg: Config, runner: Runner, kind: str | None = None) -> list[Source]:
+    """What to scan on this kind of machine (mac, windows, linux)."""
+    kind = kind or platforms.current()
+    pip = cfg.pip or next((p for p in ("pip3", "pip") if runner.which(p)), "pip3")
+    dev = [PipSource(runner, pip), NpmSource(runner)]
+    if kind == "windows":
+        return [WindowsUpdateSource(runner), WingetSource(runner), *dev]
+    if kind == "linux":
+        # Homebrew also runs on Linux (formulae only, no casks).
+        return [AptSource(runner), SnapSource(runner), HomebrewSource(runner, refresh=cfg.brew_update, casks=False), *dev]
     brew = HomebrewSource(runner, refresh=cfg.brew_update)
     catalog = CaskCatalog(cfg.data_dir, enabled=cfg.app_catalog)
     return [
         MacOSSource(runner),
         AppsSource(runner, cfg.app_dirs, catalog.load, brew.installed_casks if brew.available() else set),
         brew,
-        PipSource(runner, cfg.pip),
-        NpmSource(runner),
+        *dev,
     ]

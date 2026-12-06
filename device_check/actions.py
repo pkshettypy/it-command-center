@@ -13,7 +13,10 @@ from typing import Callable
 from .audit import AuditLog
 from .models import Action, ActionStatus, Finding, Item, utcnow
 from .runner import Runner
+from . import platforms
+from .sources.apt import for_terminal
 from .sources.base import Source, SourceError
+from .versions import is_newer
 
 ENV = {"HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ENV_HINTS": "1", "HOMEBREW_NO_ANALYTICS": "1"}
 OPEN = {ActionStatus.proposed, ActionStatus.queued, ActionStatus.running, ActionStatus.undoing}
@@ -23,18 +26,37 @@ class ActionError(Exception):
     pass
 
 
-def failure_hint(cmd: list[str], out: str, code: int) -> str:
+def failure_hint(cmd: list[str], out: str, code: int) -> tuple[str, str | None]:
+    """(what went wrong in plain words, a command the person can run in Terminal, if that helps)."""
     low = out.lower()
-    terminal = shlex.join(cmd)
-    if "eacces" in low or "permission denied" in low:
-        return f"Needs admin rights. Run it yourself in Terminal: sudo {terminal}"
+    windows = platforms.current() == "windows"
+    if cmd[:2] == ["sudo", "-n"]:
+        terminal = for_terminal(cmd)          # what a person types: plain sudo, no -n
+        if "password is required" in low or "a terminal is required" in low or "sudo:" in low:
+            return ("Needs your password, and Device Check never asks for it. "
+                    "Use “Run in Terminal” and type your password there.", terminal)
+    else:
+        terminal = platforms.shell_join(cmd)
+    if "eacces" in low or "permission denied" in low or "operation not permitted" in low or "access is denied" in low:
+        if windows:
+            return ("Needs administrator rights. “Run in Terminal” opens an administrator PowerShell "
+                    "(Windows asks for permission first).", terminal)
+        return ("Needs admin rights: this folder belongs to the system, and Device Check never asks for "
+                "your password. Use “Run in Terminal” and type your password there.",
+                terminal if terminal.startswith("sudo ") else f"sudo {terminal}")
+    if windows and ("0x8a150056" in low or "cancelled" in low or "canceled" in low or "1223" in low):
+        return "Windows' permission prompt was cancelled, so nothing changed.", None
     if "externally-managed-environment" in low:
-        return "This Python is managed by Homebrew or macOS and refuses pip upgrades. Use a virtual environment or pipx for this package."
+        return ("This Python is managed by Homebrew or macOS and refuses pip changes. "
+                "Use a virtual environment or pipx for this package.", None)
     if "sudo" in low and ("password" in low or "terminal" in low):
-        return f"Needs your password. Run it yourself in Terminal: {terminal}"
+        return "Needs your password. Use “Run in Terminal” and type it there.", terminal
+    if "-1743" in low or "not allowed to send apple events" in low:
+        return ("macOS blocked the request to Finder. Allow it in System Settings > Privacy & Security > "
+                "Automation, then try again.", None)
     if code == 124:
-        return "Took too long and was stopped. Try it in Terminal: " + terminal
-    return f"Failed (exit code {code}). See the output below."
+        return "Took too long and was stopped. Use “Run in Terminal” to watch it run.", terminal
+    return f"Failed (exit code {code}). See the output below.", None
 
 
 class Actions:
@@ -65,27 +87,36 @@ class Actions:
                    for a in self.actions.values())
 
     # ---- steps ---------------------------------------------------------
-    def propose(self, finding: Finding, item: Item, actor: str) -> Action:
+    def propose(self, item_id: str, item: Item, actor: str, fix: str = "upgrade",
+                finding: Finding | None = None) -> Action:
         with self._lock:
-            current = self.latest_for(finding.id)
+            current = self.latest_for(item_id)
             if current and current.status in OPEN:
                 return current
-            if not finding.fix:
-                raise ActionError(finding.fix_note or "No automatic fix for this one.")
             src = self.sources.get(item.source)
+            if not src:
+                raise ActionError("Nothing can be done for this one from here.")
             try:
-                plan = src.fix_for(item) if src else None
+                if fix == "uninstall":
+                    cmd, undo, preview, undo_hint = src.uninstall_for(item)
+                    src.check_uninstall(item)          # slower checks, e.g. what else apt would remove
+                    kind, to = "uninstall", None
+                else:
+                    if not finding or not finding.fix:
+                        raise ActionError((finding.fix_note if finding else "") or "No automatic fix for this one.")
+                    plan = src.fix_for(item)
+                    if not plan:
+                        raise ActionError("No automatic fix for this one.")
+                    kind, cmd, undo, preview, undo_hint = plan
+                    to = item.latest
             except SourceError as e:
                 raise ActionError(str(e)) from e
-            if not plan:
-                raise ActionError("No automatic fix for this one.")
-            fix, cmd, undo, preview, undo_hint = plan
-            a = Action(finding_id=finding.id, source=item.source, kind=item.kind, name=item.name, fix=fix,
-                       from_version=item.installed, to_version=item.latest, command=cmd, undo_command=undo,
+            a = Action(finding_id=item_id, source=item.source, kind=item.kind, name=item.name, fix=kind,
+                       from_version=item.installed, to_version=to, command=cmd, undo_command=undo,
                        preview=preview, undo_hint=undo_hint, proposed_by=actor, item=item.model_dump())
             self.actions[a.id] = a
-            self.audit.record("fix_prepared", actor, action=a.id, name=a.name, source=a.source,
-                              change=f"{a.from_version} -> {a.to_version}", command=shlex.join(cmd))
+            self.audit.record("fix_prepared", actor, action=a.id, fix=a.fix, name=a.name, source=a.source,
+                              change=f"{a.from_version} -> {a.to_version or 'removed'}", command=shlex.join(cmd))
             return a
 
     def approve(self, action_id: str, actor: str, wait: bool = False) -> Action:
@@ -113,12 +144,22 @@ class Actions:
         with self._lock:
             a = self.get(action_id)
             if a.status != ActionStatus.done or not a.undo_command:
-                raise ActionError("Only a finished upgrade with an undo step can be undone.")
+                raise ActionError("Only a finished change with an undo step can be undone.")
             a.status = ActionStatus.undoing
             self.audit.record("undo_approved", actor, action=a.id, name=a.name, command=shlex.join(a.undo_command))
         fut: Future = self._pool.submit(self._undo, a, actor)
         if wait:
             fut.result()
+        return a
+
+    def open_terminal(self, action_id: str, actor: str) -> Action:
+        a = self.get(action_id)
+        if not a.terminal_command:
+            raise ActionError("There's no Terminal command for this one.")
+        ok = platforms.open_terminal(self.runner, a.terminal_command)
+        self.audit.record("opened_in_terminal", actor, action=a.id, name=a.name, command=a.terminal_command)
+        if not ok:
+            raise ActionError("Couldn't open Terminal. Copy the command instead: " + a.terminal_command)
         return a
 
     # ---- workers -------------------------------------------------------
@@ -128,17 +169,33 @@ class Actions:
         src = self.sources.get(a.source)
         item = Item(**a.item)
         try:
-            if a.fix == "upgrade" and src:
+            if a.fix in ("upgrade", "uninstall") and src:
                 now = src.current_version(item)
+                if now is None and (a.fix == "uninstall" or a.kind != "app"):
+                    self._finish(a, ActionStatus.skipped,
+                                 "Already removed. Nothing was run." if a.fix == "uninstall" else
+                                 "Not installed any more. Nothing was run.")
+                    return
+                if a.fix == "upgrade" and now is not None and now != a.from_version and \
+                        (now == a.to_version or is_newer(a.to_version, now)):
+                    # Usually upgraded as a dependency of something upgraded just before.
+                    self._finish(a, ActionStatus.done, f"Already on {now}: it was upgraded along with another package.")
+                    return
                 if now is not None and now != a.from_version:
-                    self._finish(a, ActionStatus.skipped, f"Already changed: it's now {now}. Nothing was run.")
+                    self._finish(a, ActionStatus.skipped, f"Changed since the scan: it's now {now}. Nothing was run.")
                     return
             r = self.runner.run(a.command, timeout=self.timeout, env=ENV)
             a.output = (r.out + ("\n" + r.err if r.err else ""))[-4000:]
             if not r.ok:
-                self._finish(a, ActionStatus.failed, failure_hint(a.command, a.output, r.code))
+                msg, a.terminal_command = failure_hint(a.command, a.output, r.code)
+                self._finish(a, ActionStatus.failed, msg)
                 return
-            if a.fix == "upgrade" and src:
+            if a.fix == "uninstall" and src:
+                gone = src.current_version(item) is None
+                a.undo_command = a.undo_command or src.undo_after_uninstall(item, r.out)
+                self._finish(a, ActionStatus.done if gone else ActionStatus.failed,
+                             "Removed." if gone else f"The command finished but {a.name} is still installed. See the output.")
+            elif a.fix == "upgrade" and src:
                 after = src.current_version(item)
                 msg = f"Upgraded to {after}." if after else "Upgrade finished."
                 if after and after == a.from_version:
@@ -154,9 +211,12 @@ class Actions:
         r = self.runner.run(a.undo_command or [], timeout=self.timeout, env=ENV)
         a.output = (r.out + ("\n" + r.err if r.err else ""))[-4000:]
         if r.ok:
-            a.status, a.result = ActionStatus.undone, f"Back on {a.from_version}."
+            a.status, a.result = ActionStatus.undone, \
+                ("Back in place." if a.fix == "uninstall" and a.source == "apps" else
+                 "Reinstalled." if a.fix == "uninstall" else f"Back on {a.from_version}.")
         else:
-            a.status, a.result = ActionStatus.undo_failed, failure_hint(a.undo_command or [], a.output, r.code)
+            a.status = ActionStatus.undo_failed
+            a.result, a.terminal_command = failure_hint(a.undo_command or [], a.output, r.code)
         a.finished_at = utcnow()
         self.audit.record("undo_" + ("done" if r.ok else "failed"), actor, action=a.id, name=a.name, result=a.result)
         self.on_change()
@@ -172,6 +232,9 @@ class Actions:
             a = Action(**d)
             if a.status in (ActionStatus.queued, ActionStatus.running, ActionStatus.undoing):
                 a.status, a.result = ActionStatus.failed, "Interrupted: the app was closed while this was running."
+            elif a.status == ActionStatus.failed and not a.terminal_command and a.output:
+                # Failures saved by older versions: work out the Terminal step now.
+                a.result, a.terminal_command = failure_hint(a.command, a.output, 1)
             self.actions[a.id] = a
 
     def dump(self) -> list[dict]:

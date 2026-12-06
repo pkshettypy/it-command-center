@@ -1,13 +1,6 @@
-"""macOS notification banner. Text goes in as arguments, never pasted into the script."""
+"""Desktop notification on macOS, Windows or Linux (see platforms.py)."""
 from __future__ import annotations
 
-import sys
+from .platforms import notify
 
-from .runner import Runner
-
-SCRIPT = ["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run"]
-
-
-def notify(runner: Runner, title: str, message: str) -> None:
-    if sys.platform == "darwin":
-        runner.run(["osascript", *SCRIPT, title, message], timeout=15)
+__all__ = ["notify"]

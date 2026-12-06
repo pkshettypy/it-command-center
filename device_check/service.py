@@ -7,15 +7,16 @@ import platform
 import threading
 from typing import Callable
 
+from . import platforms
 from . import vulns as vulns_mod
 from .actions import ActionError, Actions
 from .audit import AuditLog
 from .config import Config, build_sources
-from .engine import SOURCE_LABEL, brief, collect_all, findings_for, low_risk, summarize
+from .engine import SOURCE_LABEL, brief, collect_all, findings_for, low_risk, summarize, unused
 from .models import Action, Finding, Item, utcnow
 from .notify import notify
 from .runner import Runner
-from .sources.base import Source
+from .sources.base import Source, SourceError
 
 
 class Service:
@@ -120,18 +121,62 @@ class Service:
         return ", ".join(parts) + ". Open Device Check to review."
 
     # ---- fixes ---------------------------------------------------------
-    def _finding(self, finding_id: str) -> tuple[Finding, Item]:
-        f = next((f for f in self.findings if f.id == finding_id), None)
-        if not f:
-            raise ActionError("That finding is gone. Run a scan again.")
-        item = next(i for i in self.items if Finding.make_id(i.key) == finding_id)
-        return f, item
+    def _item(self, item_id: str) -> Item:
+        item = next((i for i in self.items if Finding.make_id(i.key) == item_id), None)
+        if not item:
+            raise ActionError("That item is gone. Run a scan again.")
+        return item
 
-    def propose(self, finding_id: str, actor: str) -> Action:
-        f, item = self._finding(finding_id)
-        a = self.actions.propose(f, item, actor)
+    def uninstall_check(self, item: Item) -> tuple[bool, str]:
+        """Can this be removed from here? (yes/no, reason when no)."""
+        if item.name.lower() in self.cfg.protected:
+            return False, "Protected in settings."
+        src = self.by_name.get(item.source)
+        if not src:
+            return False, "Can't be uninstalled from here."
+        try:
+            src.uninstall_for(item)
+            return True, ""
+        except SourceError as e:
+            return False, str(e)
+
+    def propose(self, item_id: str, actor: str, fix: str = "upgrade") -> Action:
+        item = self._item(item_id)
+        if fix == "uninstall":
+            ok, why = self.uninstall_check(item)
+            if not ok:
+                raise ActionError(why)
+            a = self.actions.propose(item_id, item, actor, fix="uninstall")
+        else:
+            f = next((f for f in self.findings if f.id == item_id), None)
+            if not f:
+                raise ActionError("Nothing to upgrade: it's up to date. Run a scan again if that's wrong.")
+            a = self.actions.propose(item_id, item, actor, fix="upgrade", finding=f)
         self._save()
         return a
+
+    def open_terminal(self, action_id: str, actor: str) -> Action:
+        return self.actions.open_terminal(action_id, actor)
+
+    def bulk_terminal(self) -> list[dict]:
+        """Sources whose updates all need a password (apt, snap): one command for all of them."""
+        out = []
+        for name, src in self.by_name.items():
+            pending = [i for i in self.items if i.source == name and i.outdated]
+            cmd = src.upgrade_all_terminal(pending) if pending else None
+            if cmd:
+                out.append({"source": name, "label": SOURCE_LABEL.get(name, src.label), "count": len(pending), "command": cmd})
+        return out
+
+    def open_bulk_terminal(self, source: str, actor: str) -> dict:
+        entry = next((b for b in self.bulk_terminal() if b["source"] == source), None)
+        if not entry:
+            raise ActionError("Nothing to update there. Run a scan again if that's wrong.")
+        ok = platforms.open_terminal(self.runner, entry["command"])
+        self.audit.record("opened_in_terminal", actor, source=source, command=entry["command"], count=entry["count"])
+        if not ok:
+            raise ActionError("Couldn't open a terminal. Run this yourself: " + entry["command"])
+        return entry
 
     def approve(self, action_id: str, actor: str, wait: bool = False) -> Action:
         a = self.actions.approve(action_id, actor, wait=wait)
@@ -163,33 +208,47 @@ class Service:
         for fid in finding_ids:
             if fid not in allowed:
                 continue
-            a = self.propose(fid, actor)
-            if a.status.value == "proposed":
+            a = self.propose(fid, actor, fix="upgrade")
+            if a.status.value == "proposed" and a.fix == "upgrade":
                 done.append(self.approve(a.id, actor, wait=wait))
         return done
 
     # ---- view ----------------------------------------------------------
     def snapshot(self) -> dict:
         summary = summarize(self.items, self.findings)
+        checks = {Finding.make_id(i.key): self.uninstall_check(i) for i in self.items}
+        unused_ids = {Finding.make_id(i.key) for i in unused(self.items)}
+
+        def action_of(item_id: str):
+            last = self.actions.latest_for(item_id)
+            return last.model_dump(mode="json") if last else None
+
         findings = []
         for f in self.findings:
             d = f.model_dump(mode="json")
-            last = self.actions.latest_for(f.id)
-            d["action"] = last.model_dump(mode="json") if last else None
+            d["action"] = action_of(f.id)
             d["low_risk"] = low_risk(f)
+            d["can_uninstall"], d["uninstall_note"] = checks.get(f.id, (False, ""))
             findings.append(d)
+        items = []
+        for i in self.items:
+            iid = Finding.make_id(i.key)
+            items.append(i.model_dump(mode="json") | {
+                "id": iid, "outdated": i.outdated, "action": action_of(iid), "unused": iid in unused_ids,
+                "can_uninstall": checks[iid][0], "uninstall_note": checks[iid][1]})
         return {
-            "machine": {"os": f"macOS {platform.mac_ver()[0]}" if platform.mac_ver()[0] else platform.platform(),
+            "machine": {"os": platforms.os_label(), "kind": platforms.current(),
                         "user": getpass.getuser(), "host": platform.node()},
             "scanning": self.scanning,
             "busy": self.actions.busy(),
             "last_scan": self.last_scan,
             "summary": summary,
-            "brief": brief(self.findings, summary) if self.last_scan else None,
+            "brief": brief(self.findings, summary, self.items) if self.last_scan else None,
             "errors": self.errors,
             "sources": [{"name": s.name, "label": SOURCE_LABEL.get(s.name, s.label)} for s in self.sources],
             "findings": findings,
-            "items": [i.model_dump(mode="json") | {"outdated": i.outdated} for i in self.items],
+            "items": items,
             "actions": sorted(self.actions.dump(), key=lambda a: a["created_at"], reverse=True),
             "low_risk_ids": self.low_risk_ids(),
+            "bulk_terminal": self.bulk_terminal(),
         }
