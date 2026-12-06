@@ -1,6 +1,6 @@
 # IT Command Center
 
-An early-stage startup idea, and the first pilot built for it: an AI "command center" that lets a company see and control everything IT owns, including people's access, devices, software licenses, SaaS tools and spend.
+An early-stage startup idea, and the pilots built for it: an AI "command center" that lets a company see and control everything IT owns, including people's access, devices, software licenses, SaaS tools and spend.
 
 ## The idea in plain terms
 
@@ -30,9 +30,10 @@ research/
 pilot/
   offboard-sweep/                     First pilot: a working Python app (FastAPI) with tests
   offboard-sweep-dashboard.png        Screenshot of the pilot's dashboard
+  device-check/                       Second pilot: scans this Mac for outdated and vulnerable software
 ```
 
-## The pilot: Offboard Sweep
+## Pilot 1: Offboard Sweep
 
 The first slice of the X-ray. It finds people who left but still have access, accounts nobody in HR owns, and paid seats nobody uses, across **Google Workspace, Slack and GitHub**. Fixes are reversible only (suspend, deactivate, remove from org; never delete), need a person's approval, and are recorded in a tamper-evident log.
 
@@ -58,6 +59,37 @@ python -m pytest -q
 
 To point it at your real company systems, copy `.env.example` to `.env` and fill in your own credentials (never commit `.env`; it is git-ignored). Full setup, safety design and known limits are in [pilot/offboard-sweep/README.md](pilot/offboard-sweep/README.md).
 
+## Pilot 2: Device Check
+
+The second slice of the X-ray, and the first for devices. Open it and it scans the Mac it runs on straight away. There's nothing to upload or configure.
+
+- **Finds:** outdated macOS, apps, Homebrew tools, and Python and Node.js packages, plus packages with published security issues (from OSV.dev).
+- **Suggests:** a ranked to-do list. Security issues come first, then small updates that can be done in one batch, then major upgrades to review one at a time.
+- **Alerts:** a macOS notification when a scan finds something new. It can also scan at login and every morning.
+- **Upgrades:** only after you approve. It shows the exact command first, makes one change at a time, checks the version again just before acting, and offers undo where the package manager allows it (pip, npm).
+
+### Run it (macOS, Python 3.10+)
+
+```bash
+cd pilot/device-check
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m device_check
+# the browser opens http://127.0.0.1:8710 and the scan starts on its own
+```
+
+Other commands:
+
+```bash
+.venv/bin/python -m device_check scan            # one scan in the terminal
+.venv/bin/python -m device_check install-agent   # scan at login and every morning, with alerts
+.venv/bin/python -m pytest -q                    # tests run against a fake machine
+```
+
+On a real Mac with 143 installed items, the first scan took about 15 seconds. It found 3 packages with known security issues, about 110 outdated items and 5 outdated apps. Full details, safety design and known limits are in [pilot/device-check/README.md](pilot/device-check/README.md).
+
 ## Status
 
-Idea stage. The research is done and one pilot is built and tested against demo data and mocked APIs, not yet against live company accounts.
+Idea stage. The research is done and two pilots are built:
+
+- **Offboard Sweep:** tested against demo data and mocked APIs, not yet against live company accounts.
+- **Device Check:** runs on a real Mac. It's single-machine and macOS only for now. Next comes a small agent on each laptop that reports to one central dashboard, so IT sees every device.

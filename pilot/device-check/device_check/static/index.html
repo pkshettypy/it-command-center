@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Device Check</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #16181d; --muted: #5f6673; --line: #e3e6eb;
+    --accent: #2f5bea; --crit: #b42318; --high: #c4320a; --med: #b54708; --low: #475467; --info: #1d6fb8; --ok: #067647;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1115; --card: #171a21; --ink: #eceef2; --muted: #9aa3b2; --line: #2a2f3a;
+            --accent: #7b9bff; --crit: #ff7a6e; --high: #ff9563; --med: #f5b35c; --low: #a8b2c3; --info: #79b8ff; --ok: #4fd18b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; gap: 12px; align-items: center; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--card); flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  .spacer { flex: 1; }
+  input, button { font: inherit; }
+  input { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+  button { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--crit); }
+  button:disabled { opacity: .5; cursor: default; }
+  main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 60px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .tile .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tile .l { color: var(--muted); font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 6px; }
+  .muted { color: var(--muted); }
+  ol { margin: 8px 0 0; padding-left: 20px; } li { margin: 4px 0; }
+  .bar { display: flex; gap: 6px; margin: 8px 0 12px; flex-wrap: wrap; align-items: center; }
+  .bar button.on { border-color: var(--accent); color: var(--accent); }
+  .chips button { font-size: 13px; padding: 3px 10px; border-radius: 99px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  td.ver { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pill { font-size: 12px; font-weight: 600; text-transform: capitalize; }
+  .critical { color: var(--crit); } .high { color: var(--high); } .medium { color: var(--med); } .low { color: var(--low); } .info { color: var(--info); }
+  .sys { font-size: 12px; color: var(--muted); }
+  .preview { margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 6px; font-size: 13px; max-width: 420px; }
+  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .ok { color: var(--ok); font-weight: 600; font-size: 13px; }
+  .bad { color: var(--crit); font-weight: 600; font-size: 13px; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; display: none; max-width: 90vw; }
+  .empty { padding: 40px; text-align: center; color: var(--muted); }
+  code { font-size: 12px; word-break: break-all; }
+  pre { font-size: 11px; max-height: 200px; overflow: auto; white-space: pre-wrap; background: var(--bg); padding: 8px; border-radius: 6px; }
+  .warn { border-color: var(--med); }
+  .spin { display: inline-block; width: 10px; height: 10px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: r 0.8s linear infinite; margin-right: 6px; vertical-align: -1px; }
+  @keyframes r { to { transform: rotate(360deg); } }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Device Check</h1>
+  <span class="badge" id="machine"></span>
+  <span class="muted" id="lastscan"></span>
+  <span class="spacer"></span>
+  <button class="primary" id="scanbtn">Scan now</button>
+</header>
+<main>
+  <div class="tiles" id="tiles"></div>
+  <div class="card warn" id="errors" hidden></div>
+  <div class="card" id="brief" hidden></div>
+  <div class="bar" id="tabs"></div>
+  <div class="bar chips" id="chips"></div>
+  <div id="view"></div>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let state = null, tab = "attention", source = "all", query = "", timer = null;
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 4000); }
+
+async function api(path, body) {
+  const opts = {headers: {"X-Device-Check-Token": TOKEN}};
+  if (body !== undefined) { opts.method = "POST"; opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || r.statusText);
+  return data;
+}
+
+async function load() {
+  try { state = await api("/api/state"); render(); }
+  catch (e) { toast(e.message); }
+  clearTimeout(timer);
+  timer = setTimeout(load, state && (state.scanning || state.busy) ? 1500 : 15000);
+}
+
+$("scanbtn").onclick = async () => {
+  try { state = await api("/api/scan", {}); render(); load(); } catch (e) { toast(e.message); }
+};
+
+async function act(kind, id) {
+  try {
+    const path = kind === "propose" ? `/api/findings/${id}/propose` : `/api/actions/${id}/${kind}`;
+    await api(path, {});
+    if (kind === "approve") toast("Started. You can keep using the page.");
+    await load();
+  } catch (e) { toast(e.message); }
+}
+
+async function batch() {
+  const ids = state.low_risk_ids;
+  const names = state.findings.filter(f => ids.includes(f.id)).map(f => `${f.name} ${f.installed} → ${f.latest}`);
+  if (!names.length) return;
+  const list = names.slice(0, 25).join("\n") + (names.length > 25 ? `\n…and ${names.length - 25} more` : "");
+  if (!confirm(`Upgrade these ${names.length} items, one after another?\n\n${list}\n\nHomebrew upgrades can't be undone from here; pip and npm ones can.`)) return;
+  try { const r = await api("/api/upgrade-low-risk", {finding_ids: ids}); toast(`${r.queued} upgrades queued`); load(); }
+  catch (e) { toast(e.message); }
+}
+
+const LABEL = () => Object.fromEntries(state.sources.map(s => [s.name, s.label]));
+
+function render() {
+  const m = state.machine;
+  $("machine").textContent = `${m.os} · ${m.user}`;
+  $("lastscan").innerHTML = state.scanning ? `<span class="spin"></span>Scanning this Mac… this can take a minute`
+    : state.last_scan ? "Last scan " + esc(new Date(state.last_scan).toLocaleString()) : "Not scanned yet";
+  $("scanbtn").disabled = state.scanning;
+
+  const s = state.summary;
+  const tiles = [[s.need_attention, "Need attention"], [s.security, "Known security issues"], [s.system_updates, "System updates"],
+                 [s.major, "Major upgrades"], [s.low_risk, "Low-risk, can batch"], [s.installed, "Installed items checked"]];
+  $("tiles").innerHTML = tiles.map(([v, l]) => `<div class="tile"><div class="v">${state.last_scan ? esc(v) : "–"}</div><div class="l">${esc(l)}</div></div>`).join("");
+
+  const errs = Object.entries(state.errors || {});
+  $("errors").hidden = !errs.length;
+  $("errors").innerHTML = `<b>Some checks were skipped</b><div class="muted">${errs.map(([k, v]) => `${esc(LABEL()[k] || k)}: ${esc(v)}`).join("<br>")}</div>`;
+
+  const b = state.brief;
+  $("brief").hidden = !b;
+  if (b) $("brief").innerHTML = `<h2>${esc(b.headline)}</h2>
+    ${b.priorities.length ? `<div class="muted">Suggested order:</div><ol>${b.priorities.map(p => `<li><b>${esc(p.step)}</b> <span class="muted">${esc(p.why)}</span></li>`).join("")}</ol>` : ""}
+    ${state.low_risk_ids.length ? `<div class="row-actions" style="margin-top:10px"><button class="primary" id="batchbtn" ${state.busy ? "disabled" : ""}>Upgrade all low-risk (${state.low_risk_ids.length})</button>
+      <span class="muted" style="align-self:center">Patch and minor updates, plus anything fixing a security issue. You'll see the list first.</span></div>` : ""}`;
+  if ($("batchbtn")) $("batchbtn").onclick = batch;
+
+  const tabs = [["attention", `Needs attention (${state.findings.length})`], ["all", `Everything installed (${state.items.length})`],
+                ["changes", `Changes (${state.actions.length})`], ["log", "Activity log"]];
+  $("tabs").innerHTML = tabs.map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-tab="${k}">${esc(l)}</button>`).join("");
+  document.querySelectorAll("[data-tab]").forEach(el => el.onclick = () => { tab = el.dataset.tab; render(); });
+
+  const list = tab === "attention" ? state.findings : state.items;
+  if (tab === "attention" || tab === "all") {
+    const counts = {all: list.length};
+    list.forEach(x => counts[x.source] = (counts[x.source] || 0) + 1);
+    $("chips").innerHTML = [["all", "All"], ...state.sources.map(x => [x.name, x.label])]
+      .map(([k, l]) => `<button class="${source === k ? "on" : ""}" data-src="${k}">${esc(l)} ${counts[k] || 0}</button>`).join("")
+      + `<span class="spacer"></span><input id="q" placeholder="Search" value="${esc(query)}" size="18">`;
+    document.querySelectorAll("[data-src]").forEach(el => el.onclick = () => { source = el.dataset.src; render(); });
+    $("q").oninput = (e) => { query = e.target.value; renderTable(); const q = $("q"); q.focus(); q.setSelectionRange(query.length, query.length); };
+  } else { $("chips").innerHTML = ""; }
+
+  if (tab === "log") return renderLog();
+  if (tab === "changes") return renderChanges();
+  renderTable();
+}
+
+function filtered(list) {
+  const q = query.trim().toLowerCase();
+  return list.filter(x => (source === "all" || x.source === source) && (!q || x.name.toLowerCase().includes(q)));
+}
+
+function renderTable() {
+  if (!state.last_scan) { $("view").innerHTML = `<div class="card empty">${state.scanning ? "Scanning apps, Homebrew, Python, Node.js and macOS updates…" : "Press Scan now."}</div>`; return; }
+  const L = LABEL();
+  if (tab === "all") {
+    const rows = filtered(state.items);
+    $("view").innerHTML = rows.length ? `<table><thead><tr><th>Name</th><th>From</th><th>Installed</th><th>Latest</th><th>Status</th></tr></thead><tbody>
+      ${rows.map(i => `<tr><td><b>${esc(i.name)}</b><div class="sys">${esc(i.kind)}</div></td><td class="sys">${esc(L[i.source] || i.source)}${i.managed_by && i.source === "apps" ? "<br>" + esc(i.managed_by) : ""}</td>
+        <td class="ver">${esc(i.installed)}</td><td class="ver">${esc(i.latest ?? "unknown")}</td>
+        <td>${i.outdated ? `<span class="medium pill">Update available</span>` : i.latest ? `<span class="ok">Up to date</span>` : `<span class="muted">${esc(i.note || "Can't check")}</span>`}</td></tr>`).join("")}
+      </tbody></table>` : `<div class="card empty">Nothing here.</div>`;
+    return;
+  }
+  const rows = filtered(state.findings);
+  if (!rows.length) { $("view").innerHTML = `<div class="card empty">${state.findings.length ? "Nothing matches." : "Everything is up to date."}</div>`; return; }
+  $("view").innerHTML = `<table><thead><tr><th>Severity</th><th>What</th><th>Version</th><th>Fix</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table>`;
+  document.querySelectorAll("[data-do]").forEach(el => el.onclick = () => act(el.dataset.do, el.dataset.id));
+}
+
+function vulnLinks(v) {
+  if (!v.length) return "";
+  return `<div class="sys">${v.slice(0, 4).map(id => `<a href="https://osv.dev/vulnerability/${encodeURIComponent(id)}" target="_blank" rel="noopener noreferrer">${esc(id)}</a>`).join(" · ")}${v.length > 4 ? ` +${v.length - 4}` : ""}</div>`;
+}
+
+function fixCell(f) {
+  const a = f.action, label = f.fix === "open" ? "Open" : "Upgrade";
+  const again = f.fix ? `<button data-do="propose" data-id="${f.id}">${label}</button>` : "";
+  if (!a) return f.fix ? again : `<span class="muted">${esc(f.fix_note || "Update it by hand.")}</span>`;
+  switch (a.status) {
+    case "proposed": return `<div class="preview"><b>What will happen:</b> ${esc(a.preview)}<br><code>${esc(a.command.join(" "))}</code><br><span class="muted">${esc(a.undo_hint)}</span></div>
+      <div class="row-actions"><button class="primary" data-do="approve" data-id="${a.id}">Approve and run</button><button data-do="reject" data-id="${a.id}">Cancel</button></div>`;
+    case "queued": return `<span class="muted"><span class="spin"></span>Waiting its turn…</span>`;
+    case "running": return `<span class="muted"><span class="spin"></span>${f.fix === "open" ? "Opening…" : "Upgrading…"}</span>`;
+    case "undoing": return `<span class="muted"><span class="spin"></span>Undoing…</span>`;
+    case "done": return `<span class="ok">${esc(a.result)}</span>${a.undo_command ? `<div class="row-actions"><button class="danger" data-do="undo" data-id="${a.id}">Undo</button></div>` : ""}`;
+    case "failed": case "undo_failed": return `<span class="bad">${esc(a.result)}</span>${a.output ? `<details><summary class="sys">Output</summary><pre>${esc(a.output)}</pre></details>` : ""}<div class="row-actions">${again.replace(label, "Try again")}</div>`;
+    default: return `<span class="muted">${esc(a.result || a.status)}</span><div class="row-actions">${again}</div>`;
+  }
+}
+
+function row(f) {
+  const L = LABEL();
+  return `<tr><td><span class="pill ${f.severity}">${esc(f.severity)}</span></td>
+    <td><b>${esc(f.name)}</b> <span class="sys">${esc(L[f.source] || f.source)}${f.kind && f.kind !== "package" && f.kind !== "system" ? " " + esc(f.kind) : ""}</span>
+      <div>${esc(f.title)}</div><div class="muted">${esc(f.detail)}</div>${vulnLinks(f.vulns)}</td>
+    <td class="ver">${esc(f.installed)}<br><span class="muted">→ ${esc(f.latest ?? "?")}</span>${f.change && !["none", "system", "unknown"].includes(f.change) ? `<div class="sys">${esc(f.change)}</div>` : ""}</td>
+    <td>${fixCell(f)}</td></tr>`;
+}
+
+function renderChanges() {
+  if (!state.actions.length) { $("view").innerHTML = `<div class="card empty">No changes yet. Approved upgrades show up here, with Undo where possible.</div>`; return; }
+  $("view").innerHTML = `<table><thead><tr><th>When</th><th>What</th><th>Status</th><th></th></tr></thead><tbody>
+    ${state.actions.map(a => `<tr><td class="sys">${esc(new Date(a.created_at).toLocaleString())}</td>
+      <td><b>${esc(a.name)}</b> <span class="sys">${esc(a.from_version)} → ${esc(a.to_version ?? "")}</span><div><code>${esc(a.command.join(" "))}</code></div></td>
+      <td><span class="${["done", "undone"].includes(a.status) ? "ok" : ["failed", "undo_failed"].includes(a.status) ? "bad" : "muted"}">${esc(a.status.replace("_", " "))}</span><div class="muted">${esc(a.result)}</div></td>
+      <td>${a.status === "done" && a.undo_command ? `<button class="danger" data-do="undo" data-id="${a.id}">Undo</button>` : ""}</td></tr>`).join("")}
+    </tbody></table>`;
+  document.querySelectorAll("[data-do]").forEach(el => el.onclick = () => act(el.dataset.do, el.dataset.id));
+}
+
+async function renderLog() {
+  const log = await api("/api/audit");
+  $("view").innerHTML = `<div class="card"><b>${log.intact ? "Log is intact" : "Warning: " + esc(log.message)}</b>
+    <span class="muted"> Every scan and change is recorded. Each entry is chained to the one before, so edits show up.</span></div>
+    <table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead><tbody>
+    ${log.entries.map(e => `<tr><td class="sys">${esc(new Date(e.ts).toLocaleString())}</td><td>${esc(e.actor)}</td><td>${esc(e.event.replace(/_/g, " "))}</td>
+      <td class="muted"><code>${esc(Object.entries(e.data).map(([k, v]) => k + "=" + v).join("  "))}</code></td></tr>`).join("")}
+    </tbody></table>`;
+}
+
+load();
+</script>
+</body>
+</html>

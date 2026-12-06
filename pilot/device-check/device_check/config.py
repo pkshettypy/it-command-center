@@ -1,0 +1,70 @@
+"""Settings from environment variables. Everything has a working default:
+run it with no setup and it scans this Mac."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .catalog import CaskCatalog
+from .runner import Runner
+from .sources.apps import AppsSource
+from .sources.base import Source
+from .sources.homebrew import HomebrewSource
+from .sources.macos import MacOSSource
+from .sources.npm import NpmSource
+from .sources.pip import PipSource
+
+HERE = Path(__file__).resolve().parent.parent
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip()
+
+
+def _flag(name: str, default: bool) -> bool:
+    return _env(name, "1" if default else "0").lower() not in ("0", "false", "no", "off", "")
+
+
+@dataclass
+class Config:
+    data_dir: Path = HERE / "data"
+    host: str = "127.0.0.1"
+    port: int = 8710
+    protected: set[str] = field(default_factory=set)
+    brew_update: bool = True
+    vuln_lookup: bool = True
+    app_catalog: bool = True
+    notify: bool = True
+    rescan_hours: float = 6.0
+    pip: str = "pip3"
+    app_dirs: list[Path] = field(default_factory=lambda: [Path("/Applications"), Path.home() / "Applications"])
+    open_browser: bool = True
+
+
+def load_config() -> Config:
+    return Config(
+        data_dir=Path(_env("DEVICE_CHECK_DATA_DIR") or HERE / "data"),
+        host=_env("DEVICE_CHECK_HOST", "127.0.0.1"),
+        port=int(_env("DEVICE_CHECK_PORT", "8710")),
+        protected={n.strip().lower() for n in _env("DEVICE_CHECK_PROTECTED").split(",") if n.strip()},
+        brew_update=_flag("DEVICE_CHECK_BREW_UPDATE", True),
+        vuln_lookup=_flag("DEVICE_CHECK_VULN_LOOKUP", True),
+        app_catalog=_flag("DEVICE_CHECK_APP_CATALOG", True),
+        notify=_flag("DEVICE_CHECK_NOTIFY", True),
+        rescan_hours=float(_env("DEVICE_CHECK_RESCAN_HOURS", "6")),
+        pip=_env("DEVICE_CHECK_PIP", "pip3"),
+        open_browser=_flag("DEVICE_CHECK_OPEN_BROWSER", True),
+    )
+
+
+def build_sources(cfg: Config, runner: Runner) -> list[Source]:
+    brew = HomebrewSource(runner, refresh=cfg.brew_update)
+    catalog = CaskCatalog(cfg.data_dir, enabled=cfg.app_catalog)
+    return [
+        MacOSSource(runner),
+        AppsSource(runner, cfg.app_dirs, catalog.load, brew.installed_casks if brew.available() else set),
+        brew,
+        PipSource(runner, cfg.pip),
+        NpmSource(runner),
+    ]
