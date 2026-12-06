@@ -6,9 +6,21 @@ It answers one question for whoever looks after a laptop: what's installed, how 
 
 ![Device Check dashboard: summary tiles, a suggested order of fixes, and a ranked list of outdated and vulnerable software](docs/dashboard.png)
 
-## Run it
+## Install
 
-Requires Python 3.10+.
+Requires Python 3.10+. The easiest way is [pipx](https://pipx.pypa.io), which installs it in its own environment:
+
+```bash
+pipx install device-check-app
+device-check
+# your browser opens http://127.0.0.1:8710 and the scan starts on its own
+```
+
+Until the first release is on PyPI, install it straight from GitHub instead: `pipx install git+https://github.com/pkshettypy/it-command-center`.
+
+On Ubuntu, install pipx with `sudo apt install pipx`. On Windows, use `py -m pip install --user pipx` then `py -m pipx install device-check-app`.
+
+## Run it from source
 
 **macOS or Ubuntu**
 
@@ -31,14 +43,17 @@ py -m venv .venv; .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python -m device_check
 ```
 
-Other commands (use `.venv\Scripts\python` on Windows):
+Other commands. With pipx, use `device-check` in place of `python -m device_check`:
 
 ```bash
-.venv/bin/python -m device_check scan            # scan once in the terminal, no dashboard
-.venv/bin/python -m device_check install-agent   # scan at login and at 9:30 every day, alert if anything needs updating
-.venv/bin/python -m device_check remove-agent    # stop the scheduled scan
-.venv/bin/python -m pytest -q                    # tests (simulated machines, nothing on your computer is touched)
+device-check scan            # scan once in the terminal, no dashboard
+device-check install-agent   # scan at login and at 9:30 every day, alert if anything needs updating
+device-check remove-agent    # stop the scheduled scan
+device-check --version
+.venv/bin/python -m pytest -q   # tests, from source (simulated machines, nothing on your computer is touched)
 ```
+
+Every push to GitHub also runs the tests and a real, read-only scan on fresh Ubuntu, Windows and macOS machines (`.github/workflows/tests.yml`).
 
 ## What it scans
 
@@ -117,6 +132,7 @@ The suggestions at the top put these in order. **Upgrade all low-risk** runs eve
 - **Other websites can't use it.** The dashboard only listens on 127.0.0.1, only answers to `localhost` names, and every API call needs a secret token created at launch.
 - **Tamper-evident log.** Every scan, approval and result is chained by hash. The Activity log tab shows whether the chain is intact.
 - **What leaves the machine:** package names and versions go to OSV.dev for the security check, and on macOS the public Homebrew app catalog is downloaded. Nothing else. Turn either off below.
+- **No tracking.** The app sends no usage data, analytics or crash reports anywhere.
 
 ## Settings (all optional)
 
@@ -131,11 +147,12 @@ The suggestions at the top put these in order. **Upgrade all low-risk** runs eve
 | `DEVICE_CHECK_APP_CATALOG` | `1` | Download Homebrew's public app catalog (macOS) |
 | `DEVICE_CHECK_PIP` | first of `pip3`, `pip` | Which pip to check |
 | `DEVICE_CHECK_OPEN_BROWSER` | `1` | Open the dashboard when it starts |
-| `DEVICE_CHECK_DATA_DIR` | `./data` | State, log and catalog cache |
+| `DEVICE_CHECK_DATA_DIR` | your user data folder | State, log and catalog cache. Defaults to `~/Library/Application Support/Device Check` (macOS), `%LOCALAPPDATA%\Device Check` (Windows) or `~/.local/share/device-check` (Linux). A source checkout that already has a `./data` folder keeps using it |
+| `DEVICE_CHECK_PILOT_URL` | empty (link hidden) | Where the "Join the team pilot" link goes. Must start with `https://` |
 
 ## Known limits
 
-- **Windows and Ubuntu support hasn't been tried on real machines yet.** It's built to the documented output of winget, Windows Update, apt and Snap, and tested against simulated machines (`tests/test_platforms.py`). Expect small fixes on first real use. macOS runs on a real Mac.
+- **Windows and Ubuntu support is new.** It's built to the documented output of winget, Windows Update, apt and Snap, tested against simulated machines (`tests/test_platforms.py`), and scanned read-only on fresh GitHub-hosted Ubuntu and Windows machines on every push. It hasn't yet been used on someone's everyday Windows or Ubuntu computer, and upgrades and removals there haven't been tried for real. macOS runs on a real Mac.
 - Ubuntu means Ubuntu and other apt-based systems (Debian, Mint, Pop!_OS). Fedora (dnf), Arch (pacman) and Flatpak aren't covered yet.
 - apt reads its own update list, which Ubuntu refreshes daily. **Run all Ubuntu updates in Terminal** runs `apt-get update` first.
 - winget shortens long IDs with "…" in its output. Those apps are listed, but never upgraded or removed from here.
@@ -166,8 +183,10 @@ device_check/
   audit.py       hash-chained activity log
   service.py     state, background scans, alerts
   app.py         dashboard and JSON API, with the localhost and token guard
-tests/           43 tests against simulated Mac, Ubuntu and Windows machines
+tests/           45 tests against simulated Mac, Ubuntu and Windows machines
 docs/            dashboard screenshot
+.github/         tests and real scans on every push; publishing to PyPI on each release
+pyproject.toml   packaging (installs the `device-check` command)
 ```
 
 ## Next steps
@@ -178,3 +197,7 @@ docs/            dashboard screenshot
 4. Policies: "Chrome must be within 2 versions", "no unsupported OS", with alerts to Slack or Teams.
 5. Check more of what's installed for known vulnerabilities (Homebrew, winget, apps), and flag software that's no longer supported.
 6. Shadow AI: flag AI apps, browser extensions and command-line tools nobody approved.
+
+## Licence
+
+Apache License 2.0. See [LICENSE](LICENSE).

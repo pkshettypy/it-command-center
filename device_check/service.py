@@ -251,4 +251,5 @@ class Service:
             "actions": sorted(self.actions.dump(), key=lambda a: a["created_at"], reverse=True),
             "low_risk_ids": self.low_risk_ids(),
             "bulk_terminal": self.bulk_terminal(),
+            "pilot_url": self.cfg.pilot_url if self.cfg.pilot_url.startswith("https://") else "",
         }

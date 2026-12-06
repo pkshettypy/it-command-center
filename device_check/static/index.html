@@ -65,6 +65,7 @@
   <span class="badge" id="machine"></span>
   <span class="muted" id="lastscan"></span>
   <span class="spacer"></span>
+  <a id="pilot" href="#" target="_blank" rel="noopener noreferrer" hidden>Using this at work? Join the team pilot</a>
   <button class="primary" id="scanbtn">Scan now</button>
 </header>
 <main>
@@ -134,6 +135,7 @@ function render() {
   $("lastscan").innerHTML = state.scanning ? `<span class="spin"></span>Scanning this computer… this can take a minute`
     : state.last_scan ? "Last scan " + esc(new Date(state.last_scan).toLocaleString()) : "Not scanned yet";
   $("scanbtn").disabled = state.scanning;
+  if (state.pilot_url) { $("pilot").href = state.pilot_url; $("pilot").hidden = false; }
 
   const s = state.summary;
   const tiles = [[s.need_attention, "Need attention"], [s.security, "Known security issues"], [s.system_updates, "System updates"],

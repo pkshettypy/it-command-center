@@ -45,8 +45,10 @@ def cmd_install_agent() -> None:
     """Scan at login and every day at 9:30, with an alert when something needs updating."""
     from .platforms import current
 
-    logs = HERE / "data"
-    logs.mkdir(exist_ok=True)
+    from .config import load_config
+
+    logs = load_config().data_dir
+    logs.mkdir(parents=True, exist_ok=True)
     kind = current()
     if kind == "mac":
         plist = {
@@ -142,6 +144,10 @@ def cmd_serve() -> None:
 
 def main() -> None:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "serve"
+    if cmd in ("--version", "version"):
+        from . import __version__
+        print(f"device-check {__version__}")
+        return
     handlers = {"serve": cmd_serve, "scan": cmd_scan, "install-agent": cmd_install_agent,
                 "remove-agent": cmd_remove_agent}
     if cmd not in handlers:

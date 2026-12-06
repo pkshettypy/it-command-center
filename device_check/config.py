@@ -1,5 +1,5 @@
 """Settings from environment variables. Everything has a working default:
-run it with no setup and it scans this Mac."""
+run it with no setup and it scans this computer."""
 from __future__ import annotations
 
 import os
@@ -22,6 +22,23 @@ from .sources.winget import WingetSource
 
 HERE = Path(__file__).resolve().parent.parent
 
+# Where "Join the team pilot" leads. Empty hides the link. DEVICE_CHECK_PILOT_URL overrides it.
+PILOT_URL = ""
+
+
+def default_data_dir() -> Path:
+    """The per-user data folder each OS expects. A source checkout that already has a
+    ./data folder keeps using it, so existing history isn't lost."""
+    legacy = HERE / "data"
+    if (legacy / "state.json").exists() or (legacy / "audit.jsonl").exists():
+        return legacy
+    kind = platforms.current()
+    if kind == "mac":
+        return Path.home() / "Library" / "Application Support" / "Device Check"
+    if kind == "windows":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Device Check"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "device-check"
+
 
 def _env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
@@ -33,7 +50,7 @@ def _flag(name: str, default: bool) -> bool:
 
 @dataclass
 class Config:
-    data_dir: Path = HERE / "data"
+    data_dir: Path = field(default_factory=default_data_dir)
     host: str = "127.0.0.1"
     port: int = 8710
     protected: set[str] = field(default_factory=set)
@@ -45,11 +62,12 @@ class Config:
     pip: str = ""                 # empty: the first of pip3 / pip on PATH
     app_dirs: list[Path] = field(default_factory=lambda: [Path("/Applications"), Path.home() / "Applications"])
     open_browser: bool = True
+    pilot_url: str = PILOT_URL
 
 
 def load_config() -> Config:
     return Config(
-        data_dir=Path(_env("DEVICE_CHECK_DATA_DIR") or HERE / "data"),
+        data_dir=Path(_env("DEVICE_CHECK_DATA_DIR")) if _env("DEVICE_CHECK_DATA_DIR") else default_data_dir(),
         host=_env("DEVICE_CHECK_HOST", "127.0.0.1"),
         port=int(_env("DEVICE_CHECK_PORT", "8710")),
         protected={n.strip().lower() for n in _env("DEVICE_CHECK_PROTECTED").split(",") if n.strip()},
@@ -60,6 +78,7 @@ def load_config() -> Config:
         rescan_hours=float(_env("DEVICE_CHECK_RESCAN_HOURS", "6")),
         pip=_env("DEVICE_CHECK_PIP"),
         open_browser=_flag("DEVICE_CHECK_OPEN_BROWSER", True),
+        pilot_url=_env("DEVICE_CHECK_PILOT_URL", PILOT_URL),
     )
 
 

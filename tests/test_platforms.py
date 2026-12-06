@@ -303,3 +303,28 @@ def test_linux_notifications_and_terminal_fallback(monkeypatch):
     platforms.open_terminal(runner, "sudo snap refresh")
     assert runner.spawned[-1][0][:3] == ["xterm", "-e", "bash"]              # no gnome-terminal: next one
     assert platforms.open_terminal(ScriptedRunner(set(), []), "x") is False   # no terminal at all
+
+
+def test_data_folder_per_platform(tmp_path, monkeypatch):
+    from device_check import config
+    monkeypatch.setattr(config, "HERE", tmp_path / "checkout")           # a fresh install: no ./data yet
+    monkeypatch.setattr(config.Path, "home", staticmethod(lambda: tmp_path / "home"))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    for kind, expected in [("mac", "home/Library/Application Support/Device Check"),
+                           ("linux", "home/.local/share/device-check"),
+                           ("windows", "home/AppData/Local/Device Check")]:
+        monkeypatch.setattr(platforms, "current", lambda k=kind: k)
+        assert config.default_data_dir() == tmp_path / expected
+    legacy = tmp_path / "checkout" / "data"
+    legacy.mkdir(parents=True)
+    (legacy / "state.json").write_text("{}")
+    assert config.default_data_dir() == legacy                            # existing history keeps its folder
+
+
+def test_pilot_link_only_for_https(tmp_path):
+    from device_check.config import Config
+    for url, shown in [("https://forms.gle/abc", "https://forms.gle/abc"), ("javascript:alert(1)", ""), ("", "")]:
+        svc = Service(Config(data_dir=tmp_path / url.replace("/", "_").replace(":", "") or tmp_path / "none", pilot_url=url),
+                      runner=ScriptedRunner(set(), []), sources=[], vuln_lookup=lambda i: {}, notifier=lambda t, m: None)
+        assert svc.snapshot()["pilot_url"] == shown
