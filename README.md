@@ -4,6 +4,8 @@ Open it and it scans the Mac it runs on, with nothing to upload or configure. It
 
 It answers one question for whoever looks after a laptop: what's installed, how far behind is it, and what should I fix first?
 
+![Device Check dashboard: summary tiles, a suggested order of fixes, and a ranked list of outdated and vulnerable software](docs/dashboard.png)
+
 ## Run it
 
 Requires macOS and Python 3.10+.
@@ -102,6 +104,7 @@ device_check/
   service.py   state, background scans, alerts
   app.py       dashboard and JSON API, with the localhost and token guard
 tests/         20 tests against a fake machine
+docs/          dashboard screenshot
 ```
 
 ## Next steps

@@ -217,7 +217,7 @@ function fixCell(f) {
 function row(f) {
   const L = LABEL();
   return `<tr><td><span class="pill ${f.severity}">${esc(f.severity)}</span></td>
-    <td><b>${esc(f.name)}</b> <span class="sys">${esc(L[f.source] || f.source)}${f.kind && f.kind !== "package" && f.kind !== "system" ? " " + esc(f.kind) : ""}</span>
+    <td><b>${esc(f.name)}</b> <span class="sys">${esc(L[f.source] || f.source)}${["formula", "cask"].includes(f.kind) ? " " + esc(f.kind) : ""}</span>
       <div>${esc(f.title)}</div><div class="muted">${esc(f.detail)}</div>${vulnLinks(f.vulns)}</td>
     <td class="ver">${esc(f.installed)}<br><span class="muted">→ ${esc(f.latest ?? "?")}</span>${f.change && !["none", "system", "unknown"].includes(f.change) ? `<div class="sys">${esc(f.change)}</div>` : ""}</td>
     <td>${fixCell(f)}</td></tr>`;
