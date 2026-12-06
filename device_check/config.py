@@ -23,7 +23,7 @@ from .sources.winget import WingetSource
 HERE = Path(__file__).resolve().parent.parent
 
 # Where "Join the team pilot" leads. Empty hides the link. DEVICE_CHECK_PILOT_URL overrides it.
-PILOT_URL = ""
+PILOT_URL = "https://docs.google.com/forms/d/e/1FAIpQLScYdRyNZ0vEeTFYHxMKel0TUFCD8REh_60P09xb_EshJMBBqg/viewform"
 
 
 def default_data_dir() -> Path:
