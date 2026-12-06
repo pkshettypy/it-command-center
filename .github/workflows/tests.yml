@@ -41,6 +41,10 @@ jobs:
           device-check --version
           device-check scan
 
+      - name: Summarise the scan on the run page
+        if: always()
+        run: python .github/scan_report.py "${{ runner.temp }}/device-check/state.json"
+
       - name: Keep the scan results for inspection
         if: always()
         uses: actions/upload-artifact@v4
