@@ -8,7 +8,7 @@ from device_check.actions import ActionError, failure_hint
 from device_check.app import create_app
 from device_check.catalog import CaskCatalog, build_index
 from device_check.config import Config
-from device_check.engine import collect_all, findings_for
+from device_check.engine import collect_all, findings_for, low_risk
 from device_check.models import Item
 from device_check.runner import Result
 from device_check.service import Service
@@ -363,3 +363,37 @@ def test_unknown_dependencies_mean_no_uninstall(tmp_path, apps_dir):
     old = Item(source="homebrew", kind="formula", name="jq", installed="1.7.1")   # saved before this feature
     with pytest.raises(SourceError):
         HomebrewSource(FakeRunner()).uninstall_for(old)
+
+
+# ---- found by real scans on GitHub's machines ---------------------------
+def test_v_prefix_is_the_same_version():
+    assert not Item(source="npm", name="@bazel/bazelisk", installed="v1.28.1", latest="1.28.1").outdated
+    assert Item(source="npm", name="x", installed="v1.28.1", latest="1.29.0").outdated
+
+
+def test_macos_point_update_and_new_major_version(tmp_path, apps_dir):
+    runner = FakeRunner()
+    runner.os_version = "15.8.2"
+    runner.softwareupdate = (
+        "Software Update found the following new or updated software:\n"
+        "* Label: macOS Sequoia 15.8.3-24J300\n"
+        "\tTitle: macOS Sequoia 15.8.3, Version: 15.8.3, Size: 2000KiB, Recommended: YES, Action: restart,\n"
+        "* Label: macOS Golden Gate 27.2.1-26B131\n"
+        "\tTitle: macOS Golden Gate 27.2.1, Version: 27.2.1, Size: 9000KiB, Recommended: YES, Action: restart,\n")
+    svc = make_service(tmp_path, apps_dir, runner=runner)
+    snap = svc.run_scan("test")
+    mac = {f.name: f for f in svc.findings if f.source == "macos"}
+    assert mac["macOS"].installed == "15.8.2" and mac["macOS"].latest == "15.8.3" and mac["macOS"].severity == "high"
+    assert mac["macOS 27"].installed == "15.8.2" and mac["macOS 27"].severity == "medium"
+    assert mac["macOS 27"].title == "New macOS version available"
+    steps = [p["step"] for p in snap["brief"]["priorities"]]
+    assert "Install the macOS update (macOS 15.8.3)" in steps and "Consider upgrading to macOS 27" in steps
+
+
+def test_apt_package_moving_to_snap_is_not_a_major_upgrade():
+    from device_check.sources.apt import AptSource
+    item = Item(source="apt", kind="package", name="firefox", installed="161.0+build1-0ubuntu0.24.04.1~mt1",
+                latest="1:1snap1-0ubuntu5", meta={"to_snap": True, "manual": True, "essential": False})
+    [f] = findings_for([item], {}, {"apt": AptSource(FakeRunner())}, set())
+    assert f.title == "Moves to the Snap version" and f.severity == "low" and f.change == "switch"
+    assert not low_risk(f)                                                  # never in the automatic batch

@@ -5,6 +5,7 @@ import re
 
 from ..models import Item
 from ..runner import Runner
+from ..versions import numbers
 from .base import Source, SourceError
 
 SETTINGS = "x-apple.systempreferences:com.apple.Software-Update-Settings.extension"
@@ -40,7 +41,11 @@ class MacOSSource(Source):
         if r.code not in (0,):
             raise SourceError(r.err.strip() or "softwareupdate failed")
         updates = parse_softwareupdate(r.out + "\n" + r.err)
-        os_update = next((u for u in updates if u.get("title", "").startswith("macOS")), None)
+        major = numbers(os_version)[:1]
+        os_updates = [u for u in updates if u.get("title", "").startswith("macOS")]
+        # An update within this macOS version (15.8.2 -> 15.8.3) is the one to install now.
+        # A new major version (15 -> 27) is optional and listed on its own.
+        os_update = next((u for u in os_updates if numbers(u.get("version"))[:1] == major), None)
         items = [Item(source=self.name, kind="system", name="macOS", installed=os_version,
                       latest=os_update.get("version") if os_update else os_version,
                       managed_by="Apple",
@@ -49,10 +54,17 @@ class MacOSSource(Source):
         for u in updates:
             if u is os_update:
                 continue
-            items.append(Item(source=self.name, kind="system", name=u.get("title", u["label"]),
-                              installed="not installed", latest=u.get("version", "new"), managed_by="Apple",
-                              meta={"label": u["label"], "restart": u.get("action") == "restart",
-                                    "recommended": u.get("recommended") == "YES"}))
+            meta = {"label": u["label"], "restart": u.get("action") == "restart",
+                    "recommended": u.get("recommended") == "YES"}
+            if u in os_updates:   # a newer major version: optional, so never "recommended"
+                ver = u.get("version", "")
+                items.append(Item(source=self.name, kind="system", name=f"macOS {numbers(ver)[0] if numbers(ver) else ver}",
+                                  installed=os_version, latest=ver, managed_by="Apple",
+                                  meta={**meta, "recommended": False, "major_upgrade": True}))
+            else:
+                items.append(Item(source=self.name, kind="system", name=u.get("title", u["label"]),
+                                  installed="update ready", latest=u.get("version", "new"), managed_by="Apple",
+                                  meta=meta))
         return items
 
     def fix_for(self, item: Item):

@@ -26,6 +26,7 @@ class FakeRunner:
         self.versions = {"openssl@3": "3.3.1", "requests": "2.31.0", "left-pad": "1.0.0"}
         self.fail: dict[str, Result] = {}
         self.removed: set[str] = set()
+        self.os_version = "27.2.1"
         self.last_used = {"Google Chrome": "2026-12-01 09:00:00 +0000", "Spotify": "2025-01-10 09:00:00 +0000"}
         self.softwareupdate = (
             "Software Update Tool\n\nFinding available software\n"
@@ -105,7 +106,7 @@ class FakeRunner:
             self.versions[name] = ver
             return Result(0, "")
         if cmd[0] == "sw_vers":
-            return Result(0, "27.2.1\n")
+            return Result(0, self.os_version + "\n")
         if cmd[0] == "softwareupdate":
             return Result(0, self.softwareupdate)
         if cmd[0] == "mdls":

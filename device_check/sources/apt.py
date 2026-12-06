@@ -77,6 +77,8 @@ class AptSource(Source):
                 source=self.name, kind="package", name=n, installed=info["version"],
                 latest=new["new"] if new else info["version"], managed_by="apt",
                 meta={"manual": n in manual, "orphan": n in orphans, "security": bool(new and new["security"]),
+                      # Ubuntu ships some apps only as snaps; apt "upgrades" them to a package that switches over
+                      "to_snap": bool(new and "snap" in new["new"]),
                       "essential": info["essential"] or info["priority"] in ("required", "important")},
             ))
         return items
@@ -90,6 +92,9 @@ class AptSource(Source):
     def fix_for(self, item: Item):
         n = safe(item.name)
         what = f"Install the {'security ' if item.meta.get('security') else ''}update for {item.name} ({item.installed} → {item.latest}) with apt."
+        if item.meta.get("to_snap"):
+            what = (f"Let apt replace the {item.name} apt package with Ubuntu's transitional package, "
+                    f"which switches you to the Snap version of {item.name}.")
         return ("upgrade", [*SUDO_APT, "install", "--only-upgrade", "-y", n], None, what,
                 "apt can't go back to the old version, so this can't be undone from here.")
 

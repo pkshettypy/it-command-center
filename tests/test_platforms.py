@@ -268,7 +268,9 @@ def test_windows_scan_and_fixes(tmp_path, monkeypatch):
 
 def test_windows_update_single_result_and_failure(tmp_path):
     one = json.dumps({"title": "Some update (KB1)", "kb": "1", "severity": "Important", "categories": "Updates"})
-    assert len(WindowsUpdateSource(windows_runner(one)).collect()) == 1
+    items = WindowsUpdateSource(windows_runner(one)).collect()
+    assert [i.name for i in items] == ["Windows", "Some update (KB1)"]
+    assert not items[0].outdated and items[1].outdated                    # Windows itself shows as up to date
     broken = ScriptedRunner({"powershell"}, [(["powershell"], Result(1, "", "Exception: service not running\n"))])
     with pytest.raises(SourceError, match="service not running"):
         WindowsUpdateSource(broken).collect()

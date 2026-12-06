@@ -44,7 +44,9 @@ class Item(BaseModel):
 
     @property
     def outdated(self) -> bool:
-        return bool(self.latest) and self.latest != self.installed
+        # "v1.28.1" and "1.28.1" are the same version (seen with npm packages)
+        same = (self.latest or "").strip().lstrip("vV") == self.installed.strip().lstrip("vV")
+        return bool(self.latest) and not same
 
 
 class Finding(BaseModel):

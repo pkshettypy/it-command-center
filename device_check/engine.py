@@ -32,10 +32,19 @@ def findings_for(items: list[Item], vulns: dict[str, list[str]], sources: dict[s
             ready = f"{it.name} {it.latest} is ready to install (you have {it.installed})." if it.source == "macos" \
                 else f"{it.name} is ready to install."
             detail = f"{ready} {SYSTEM_WHY[it.source]}"
+            if it.meta.get("major_upgrade"):
+                title = "New macOS version available"
+                detail = (f"{it.name} ({it.latest}) is available; you have {it.installed}. It's a major upgrade, "
+                          "so check that the apps you rely on support it before installing.")
         elif vendor_security:
             sev = Severity.high
             title = "Security update"
             detail = f"{newer}. Ubuntu marked this as a security fix."
+        elif it.meta.get("to_snap"):
+            sev, change = Severity.low, "switch"
+            title = "Moves to the Snap version"
+            detail = (f"Ubuntu now ships {it.name} as a Snap. Upgrading replaces your apt package "
+                      f"({it.installed}) with the Snap version. Skip it if you prefer the apt package.")
         elif v:
             sev = Severity.high
             title = "Known security issue"
@@ -142,10 +151,14 @@ def _plural(n: int, word: str) -> str:
 
 def brief(findings: list[Finding], summary: dict, items: list[Item] | None = None) -> dict:
     steps = []
-    mac = [f for f in findings if f.source == "macos"]
+    mac = [f for f in findings if f.source == "macos" and f.title != "New macOS version available"]
     if mac:
         steps.append({"step": f"Install the macOS update ({mac[0].name} {mac[0].latest})",
                       "why": "System updates carry the most important security fixes. Needs a restart."})
+    mac_major = [f for f in findings if f.title == "New macOS version available"]
+    if mac_major:
+        steps.append({"step": f"Consider upgrading to {mac_major[0].name}",
+                      "why": "Optional major upgrade. Check your apps support it first."})
     win = [f for f in findings if f.source == "windows_update"]
     if win:
         steps.append({"step": f"Install {_plural(len(win), 'Windows update')} from Settings > Windows Update",

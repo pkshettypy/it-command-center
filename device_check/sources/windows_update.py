@@ -3,6 +3,7 @@ Installing is left to Settings > Windows Update, which handles restarts properly
 from __future__ import annotations
 
 import json
+import platform
 
 from ..models import Item
 from ..runner import Runner
@@ -32,13 +33,16 @@ class WindowsUpdateSource(Source):
         found = json.loads(r.out or "[]")
         if isinstance(found, dict):
             found = [found]
-        items = []
+        # Windows itself, so the dashboard shows it (and that it's up to date) like macOS
+        version = platform.version() or "unknown"
+        items = [Item(source=self.name, kind="system", name="Windows", installed=version, latest=version,
+                      managed_by="Microsoft")]
         for u in found:
             kb = f"KB{u['kb']}" if u.get("kb") else ""
             definitions = "Definition" in (u.get("categories") or "")
             items.append(Item(
                 source=self.name, kind="system", name=u.get("title") or kb or "Windows update",
-                installed="not installed", latest=kb or "available", managed_by="Microsoft",
+                installed="update ready", latest=kb or "available", managed_by="Microsoft",
                 meta={"kb": kb, "severity": u.get("severity") or "", "categories": u.get("categories") or "",
                       "recommended": not definitions},
             ))
