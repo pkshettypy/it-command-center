@@ -109,7 +109,7 @@ class FakeRunner:
         if cmd[0] == "softwareupdate":
             return Result(0, self.softwareupdate)
         if cmd[0] == "mdls":
-            name = cmd[-1].rsplit("/", 1)[-1].removesuffix(".app")
+            name = Path(cmd[-1]).stem             # works with / and \ paths
             return Result(0, self.last_used.get(name, "(null)"))
         if cmd[0] == "osascript" and any("delete" in a for a in cmd):   # Finder: move to Trash
             import shutil

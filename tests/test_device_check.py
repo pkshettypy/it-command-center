@@ -1,4 +1,5 @@
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +20,14 @@ from device_check.sources.npm import NpmSource
 from device_check.sources.pip import PipSource
 from device_check.versions import change_kind, is_newer, numbers
 from tests.conftest import CATALOG, FakeRunner
+
+
+@pytest.fixture(autouse=True)
+def as_a_mac(monkeypatch):
+    """These tests cover the Mac sources (Finder, Terminal, osascript). Pin the platform so
+    they behave the same on Linux and Windows test machines. test_platforms.py covers the others."""
+    from device_check import platforms
+    monkeypatch.setattr(platforms, "current", lambda: "mac")
 
 
 def make_service(tmp_path, apps_dir, runner=None, vulns=None, **cfg):
@@ -310,7 +319,7 @@ def test_app_goes_to_trash_and_undo_puts_it_back(tmp_path, apps_dir):
     svc.run_scan("test")
     a = svc.approve(svc.propose(item_id(svc, "Spotify"), "pk", fix="uninstall").id, "pk", wait=True)
     assert a.status == "done" and not (apps_dir / "Spotify.app").exists()
-    assert a.undo_command and a.undo_command[-2].endswith(".Trash/Spotify.app")
+    assert a.undo_command and Path(a.undo_command[-2]).parts[-2:] == (".Trash", "Spotify.app")
     a = svc.undo(a.id, "pk", wait=True)
     assert a.status == "undone" and (apps_dir / "Spotify.app").exists()
 
