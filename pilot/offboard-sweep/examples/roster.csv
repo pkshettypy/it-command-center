@@ -1,3 +1,0 @@
-email,name,status,end_date,department,manager_email,github_login,slack_email
-asha@yourco.com,Asha Rao,active,,Engineering,,asha-r,
-divya@yourco.com,Divya Nair,left,2026-11-01,Engineering,asha@yourco.com,divyan,
