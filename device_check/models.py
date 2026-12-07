@@ -62,6 +62,8 @@ class Finding(BaseModel):
     detail: str
     vulns: list[str] = Field(default_factory=list)
     security: bool = False         # a published vulnerability, or the vendor marked it a security update
+    exploited: list[str] = Field(default_factory=list)   # CVEs on CISA's known-exploited list
+    eol: dict[str, Any] = Field(default_factory=dict)    # set when the release line no longer gets security fixes
     system: bool = False           # an operating-system update (macOS, Windows Update)
     batchable: bool = True         # can go in "Upgrade all low-risk" (False when each needs admin rights)
     fix: str | None = None         # upgrade | open | None (a person handles it)

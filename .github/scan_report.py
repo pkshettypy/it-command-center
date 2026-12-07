@@ -16,7 +16,16 @@ installed = Counter(i["source"] for i in items)
 attention = Counter(f["source"] for f in findings)
 
 parts = [f"{s}: {installed[s]} installed, {attention[s]} need attention" for s in sorted(installed)]
-print(f"::notice title=Scan summary::{clean(f'{len(items)} items. ' + '; '.join(parts))}")
+security = sum(1 for f in findings if f.get("security"))
+exploited = sum(1 for f in findings if f.get("exploited"))
+unsupported = [f"{f['name']} {f['installed']}" for f in findings if f.get("eol")]
+head = f"{len(items)} items, {security} with security issues, {exploited} actively exploited, {len(unsupported)} unsupported. "
+print(f"::notice title=Scan summary::{clean(head + '; '.join(parts))}")
+if unsupported:
+    print(f"::notice title=No longer supported::{clean(', '.join(unsupported))}")
+for f in findings:
+    if f.get("security") and f["source"] not in ("pip", "npm", "apt"):
+        print(f"::notice title=Vulnerable {f['source']}::{clean(f['name'] + ' ' + f['installed'] + ': ' + ', '.join(f.get('vulns', [])[:5]))}")
 
 for source, error in sorted(errors.items()):
     print(f"::warning title=Skipped {source}::{clean(error)}")

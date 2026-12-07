@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import shlex
+from pathlib import Path
 
 from ..models import Item
 from ..runner import Runner
@@ -54,8 +55,24 @@ class AptSource(Source):
     label = "Ubuntu (apt)"
     batchable = False   # each change needs admin rights
 
+    def __init__(self, runner: Runner, os_release: Path = Path("/etc/os-release")):
+        super().__init__(runner)
+        self.os_release = os_release
+
     def available(self) -> bool:
         return self.runner.which("apt-get") is not None and self.runner.which("dpkg-query") is not None
+
+    def _ubuntu(self) -> Item | None:
+        """Ubuntu itself, so the end-of-support check can see the release."""
+        try:
+            info = dict(line.split("=", 1) for line in self.os_release.read_text().splitlines() if "=" in line)
+        except OSError:
+            return None
+        if info.get("ID", "").strip('"') != "ubuntu":
+            return None
+        version = info.get("VERSION_ID", "").strip('"')
+        return Item(source=self.name, kind="system", name="Ubuntu", installed=version, latest=version,
+                    managed_by="Canonical", meta={"essential": True}) if version else None
 
     def collect(self) -> list[Item]:
         q = self.runner.run(["dpkg-query", "-W", "-f",
@@ -70,7 +87,8 @@ class AptSource(Source):
         # Show what you chose to install, anything with an update, and leftovers.
         # The other ~2,000 packages are the base system and only matter when they need updating.
         names = (manual | set(upgradable) | orphans) & set(installed)
-        items = []
+        ubuntu = self._ubuntu()
+        items = [ubuntu] if ubuntu else []
         for n in sorted(names):
             info, new = installed[n], upgradable.get(n)
             items.append(Item(

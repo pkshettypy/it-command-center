@@ -14,19 +14,45 @@ SYSTEM_WHY = {"macos": "Apple system updates often fix security holes that are a
               "windows_update": "Windows security updates often fix holes that are already being used by attackers."}
 
 
+def _ids(xs: list[str], n: int = 3) -> str:
+    return ", ".join(xs[:n]) + (f" and {len(xs) - n} more" if len(xs) > n else "")
+
+
 def findings_for(items: list[Item], vulns: dict[str, list[str]], sources: dict[str, Source],
-                 protected: set[str]) -> list[Finding]:
+                 protected: set[str], exploited: set[str] | frozenset = frozenset(),
+                 unsupported: dict[str, dict] | None = None) -> list[Finding]:
     out: list[Finding] = []
+    unsupported = unsupported or {}
     for it in items:
         v = vulns.get(it.key, [])
-        if not it.outdated and not v:
+        eol = unsupported.get(it.key, {})
+        if not it.outdated and not v and not eol:
             continue
+        hot = [x for x in v if x in exploited]
         system = it.source in SYSTEM_SOURCES
         change = "system" if system else change_kind(it.installed, it.latest) if it.outdated else "none"
         newer = f"{it.installed} → {it.latest}"
         vendor_security = bool(it.meta.get("security"))
 
-        if system:
+        if it.outdated:
+            fix_hint = f" Upgrade to {it.latest}."
+        elif it.source == "runtimes":   # we only know what's installed, not what's newest
+            fix_hint = f" Install the newest {it.name} {'.'.join(it.installed.split('.')[:2 if it.name == 'Python' else 1])} release."
+        else:
+            fix_hint = " No newer version is known here; check the publisher's site, or remove it if you don't need it."
+        if hot:
+            sev = Severity.critical
+            title = "Actively exploited security issue"
+            detail = (f"Attackers are using {_ids(hot)} against {it.name} {it.installed} right now, according to "
+                      f"CISA's known-exploited list ({len(v)} published vulnerabilities in total).{fix_hint}")
+        elif eol:
+            sev = Severity.high
+            title = "No longer supported"
+            since = f" on {eol['eol']}" if eol.get("eol") else ""
+            move = f" Move to {eol['product']} {eol['supported']} or newer." if eol.get("supported") else ""
+            detail = (f"{eol['product']} {eol['cycle']} stopped getting security fixes{since}, so new holes in it "
+                      f"won't be fixed.{move}" + (f" {len(v)} published vulnerabilities also affect this version." if v else ""))
+        elif system:
             sev = Severity.high if it.meta.get("recommended", True) else Severity.medium
             title = "System update available"
             ready = f"{it.name} {it.latest} is ready to install (you have {it.installed})." if it.source == "macos" \
@@ -48,9 +74,7 @@ def findings_for(items: list[Item], vulns: dict[str, list[str]], sources: dict[s
         elif v:
             sev = Severity.high
             title = "Known security issue"
-            fixed = f" Upgrading to {it.latest} may fix it; check the advisory." if it.outdated else \
-                " No newer version yet; watch the advisory or remove the package if unused."
-            detail = f"{len(v)} published vulnerabilit{'y' if len(v) == 1 else 'ies'} affect {it.name} {it.installed}.{fixed}"
+            detail = f"{len(v)} published vulnerabilit{'y' if len(v) == 1 else 'ies'} affect {it.name} {it.installed} ({_ids(v)}).{fix_hint}"
         elif change == "major":
             sev = Severity.medium
             title = "Major upgrade available"
@@ -91,6 +115,7 @@ def findings_for(items: list[Item], vulns: dict[str, list[str]], sources: dict[s
             id=Finding.make_id(it.key), source=it.source, kind=it.kind, name=it.name, installed=it.installed,
             latest=it.latest, severity=sev, change=change, title=title, detail=detail, vulns=v,
             security=bool(v) or vendor_security, system=system, batchable=getattr(src, "batchable", True),
+            exploited=hot, eol=eol,
             fix=fix, fix_note=fix_note,
         ))
     out.sort(key=lambda f: (SEVERITY_ORDER[f.severity.value], not f.system, f.source, f.name.lower()))
@@ -133,6 +158,8 @@ def summarize(items: list[Item], findings: list[Finding]) -> dict:
         "installed": len(items),
         "need_attention": len(findings),
         "security": sum(1 for f in findings if f.security),
+        "exploited": sum(1 for f in findings if f.exploited),
+        "unsupported": sum(1 for f in findings if f.eol),
         "system_updates": sum(1 for f in findings if f.system or f.source == "apt"),
         "major": sum(1 for f in findings if f.change == "major"),
         "low_risk": sum(1 for f in findings if low_risk(f)),
@@ -151,6 +178,10 @@ def _plural(n: int, word: str) -> str:
 
 def brief(findings: list[Finding], summary: dict, items: list[Item] | None = None) -> dict:
     steps = []
+    hot = [f for f in findings if f.exploited]
+    if hot:
+        steps.append({"step": f"Fix {_plural(len(hot), 'actively exploited issue')} today",
+                      "why": "Attackers are using these right now. " + _names(hot)})
     mac = [f for f in findings if f.source == "macos" and f.title != "New macOS version available"]
     if mac:
         steps.append({"step": f"Install the macOS update ({mac[0].name} {mac[0].latest})",
@@ -168,7 +199,11 @@ def brief(findings: list[Finding], summary: dict, items: list[Item] | None = Non
         sec = sum(1 for f in apt if f.security)
         steps.append({"step": f"Install {_plural(len(apt), 'Ubuntu update')}" + (f" ({sec} security)" if sec else ""),
                       "why": "They need your password: use “Run all in Terminal” below, or Ubuntu's Software Updater."})
-    vul = [f for f in findings if f.security and not f.system and f.source != "apt"]
+    old = [f for f in findings if f.eol and not f.exploited]
+    if old:
+        steps.append({"step": f"Replace {_plural(len(old), 'unsupported item')}",
+                      "why": "They no longer get security fixes. " + _names(old)})
+    vul = [f for f in findings if f.security and not f.system and f.source != "apt" and not f.exploited]
     if vul:
         steps.append({"step": f"Upgrade {_plural(len(vul), 'package')} with known security issues", "why": _names(vul)})
     safe = [f for f in findings if low_risk(f) and not f.security]

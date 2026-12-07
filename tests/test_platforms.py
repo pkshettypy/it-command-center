@@ -1,6 +1,7 @@
 """Ubuntu and Windows, against simulated machines that print what apt, snap, winget and
 Windows Update print. Nothing here runs on, or changes, the real computer."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -16,6 +17,9 @@ from device_check.sources.snap import SnapSource
 from device_check.sources.windows_update import WindowsUpdateSource
 from device_check.sources.winget import WingetSource, parse_table
 from device_check.versions import change_kind
+
+
+NO_OS_RELEASE = Path("/nonexistent/os-release")   # keep the real machine's Ubuntu version out of the tests
 
 
 class ScriptedRunner:
@@ -43,7 +47,8 @@ class ScriptedRunner:
 def service(tmp_path, runner, sources, kind="linux", monkeypatch=None):
     if monkeypatch:
         monkeypatch.setattr(platforms, "current", lambda: kind)
-    return Service(Config(data_dir=tmp_path / "data", notify=False), runner=runner, sources=sources,
+    return Service(Config(data_dir=tmp_path / "data", notify=False, nvd_lookup=False, eol_lookup=False),
+                   runner=runner, sources=sources,
                    vuln_lookup=lambda items: {}, notifier=lambda t, m: None)
 
 
@@ -103,7 +108,7 @@ def ubuntu_runner(sudo_ok=False):
 
 def test_apt_shows_chosen_updatable_and_leftover_packages(tmp_path, monkeypatch):
     runner = ubuntu_runner()
-    svc = service(tmp_path, runner, [AptSource(runner)], monkeypatch=monkeypatch)
+    svc = service(tmp_path, runner, [AptSource(runner, os_release=NO_OS_RELEASE)], monkeypatch=monkeypatch)
     snap = svc.run_scan("test")
     assert {i["name"] for i in snap["items"]} == {"libssl3", "vim", "htop", "curl", "sudo", "libfoo1"}   # not libc6, not oldpkg
     ssl = by_name(svc, "libssl3")
@@ -117,7 +122,7 @@ def test_apt_shows_chosen_updatable_and_leftover_packages(tmp_path, monkeypatch)
 
 def test_apt_upgrade_never_asks_for_password_and_offers_terminal(tmp_path, monkeypatch):
     runner = ubuntu_runner(sudo_ok=False)
-    svc = service(tmp_path, runner, [AptSource(runner)], monkeypatch=monkeypatch)
+    svc = service(tmp_path, runner, [AptSource(runner, os_release=NO_OS_RELEASE)], monkeypatch=monkeypatch)
     svc.run_scan("test")
     a = svc.approve(svc.propose(by_name(svc, "vim").id, "pk").id, "pk", wait=True)
     assert a.command[:2] == ["sudo", "-n"]                                  # -n: fail instead of prompting
@@ -135,7 +140,7 @@ def test_apt_upgrade_runs_when_sudo_needs_no_password(tmp_path, monkeypatch):
                             lambda a: Result(0, "ii |" + versions["vim"])))
     runner.rules.insert(0, (["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install"],
                             lambda a: versions.update(vim="2:8.2.3995-1ubuntu2.17") or Result(0, "")))
-    svc = service(tmp_path, runner, [AptSource(runner)], monkeypatch=monkeypatch)
+    svc = service(tmp_path, runner, [AptSource(runner, os_release=NO_OS_RELEASE)], monkeypatch=monkeypatch)
     svc.run_scan("test")
     a = svc.approve(svc.propose(by_name(svc, "vim").id, "pk").id, "pk", wait=True)
     assert a.status == "done" and a.result == "Upgraded to 2:8.2.3995-1ubuntu2.17."
@@ -143,7 +148,7 @@ def test_apt_upgrade_runs_when_sudo_needs_no_password(tmp_path, monkeypatch):
 
 def test_apt_uninstall_rules(tmp_path, monkeypatch):
     runner = ubuntu_runner()
-    svc = service(tmp_path, runner, [AptSource(runner)], monkeypatch=monkeypatch)
+    svc = service(tmp_path, runner, [AptSource(runner, os_release=NO_OS_RELEASE)], monkeypatch=monkeypatch)
     snap = svc.run_scan("test")
     can = {i["name"]: (i["can_uninstall"], i["uninstall_note"]) for i in snap["items"]}
     assert can["htop"] == (True, "") and can["libfoo1"] == (True, "")       # chosen by you / leftover
@@ -158,7 +163,7 @@ def test_apt_uninstall_rules(tmp_path, monkeypatch):
 
 def test_run_all_ubuntu_updates_in_terminal(tmp_path, monkeypatch):
     runner = ubuntu_runner()
-    svc = service(tmp_path, runner, [AptSource(runner), SnapSource(runner)], monkeypatch=monkeypatch)
+    svc = service(tmp_path, runner, [AptSource(runner, os_release=NO_OS_RELEASE), SnapSource(runner)], monkeypatch=monkeypatch)
     snap = svc.run_scan("test")
     bulk = {b["source"]: b for b in snap["bulk_terminal"]}
     assert bulk["apt"]["command"] == "sudo apt-get update && sudo apt-get upgrade" and bulk["apt"]["count"] == 2
@@ -290,9 +295,9 @@ def test_windows_admin_failure_opens_admin_powershell(monkeypatch):
 def test_sources_per_platform(tmp_path):
     runner = ScriptedRunner({"pip"}, [])
     names = {k: [s.name for s in build_sources(Config(data_dir=tmp_path), runner, kind=k)] for k in ("mac", "linux", "windows")}
-    assert names["mac"] == ["macos", "apps", "homebrew", "pip", "npm"]
-    assert names["linux"] == ["apt", "snap", "homebrew", "pip", "npm"]
-    assert names["windows"] == ["windows_update", "winget", "pip", "npm"]
+    assert names["mac"] == ["macos", "apps", "homebrew", "pip", "npm", "runtimes"]
+    assert names["linux"] == ["apt", "snap", "homebrew", "pip", "npm", "runtimes"]
+    assert names["windows"] == ["windows_update", "winget", "pip", "npm", "runtimes"]
     pip = next(s for s in build_sources(Config(data_dir=tmp_path), runner, kind="windows") if s.name == "pip")
     assert pip.pip == "pip"                                                  # no pip3 on PATH: falls back to pip
 

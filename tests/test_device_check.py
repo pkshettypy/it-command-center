@@ -36,6 +36,8 @@ def make_service(tmp_path, apps_dir, runner=None, vulns=None, **cfg):
     sources = [MacOSSource(runner), AppsSource(runner, [apps_dir], lambda: build_index(CATALOG), brew.installed_casks),
                brew, PipSource(runner), NpmSource(runner)]
     alerts = []
+    cfg.setdefault("nvd_lookup", False)
+    cfg.setdefault("eol_lookup", False)
     svc = Service(Config(data_dir=tmp_path / "data", **cfg), runner=runner, sources=sources,
                   vuln_lookup=lambda items: vulns or {}, notifier=lambda t, m: alerts.append(m))
     svc.alerts = alerts

@@ -16,6 +16,7 @@ from .sources.homebrew import HomebrewSource
 from .sources.macos import MacOSSource
 from .sources.npm import NpmSource
 from .sources.pip import PipSource
+from .sources.runtimes import RuntimesSource
 from .sources.snap import SnapSource
 from .sources.windows_update import WindowsUpdateSource
 from .sources.winget import WingetSource
@@ -56,6 +57,9 @@ class Config:
     protected: set[str] = field(default_factory=set)
     brew_update: bool = True
     vuln_lookup: bool = True
+    nvd_lookup: bool = True       # apps and tools vs the National Vulnerability Database
+    nvd_api_key: str = ""         # optional: raises NVD's limit from 5 to 50 requests per 30 s
+    eol_lookup: bool = True       # end-of-support dates from endoflife.date
     app_catalog: bool = True
     notify: bool = True
     rescan_hours: float = 6.0
@@ -73,6 +77,9 @@ def load_config() -> Config:
         protected={n.strip().lower() for n in _env("DEVICE_CHECK_PROTECTED").split(",") if n.strip()},
         brew_update=_flag("DEVICE_CHECK_BREW_UPDATE", True),
         vuln_lookup=_flag("DEVICE_CHECK_VULN_LOOKUP", True),
+        nvd_lookup=_flag("DEVICE_CHECK_NVD_LOOKUP", True),
+        nvd_api_key=_env("DEVICE_CHECK_NVD_API_KEY"),
+        eol_lookup=_flag("DEVICE_CHECK_EOL_LOOKUP", True),
         app_catalog=_flag("DEVICE_CHECK_APP_CATALOG", True),
         notify=_flag("DEVICE_CHECK_NOTIFY", True),
         rescan_hours=float(_env("DEVICE_CHECK_RESCAN_HOURS", "6")),
@@ -86,7 +93,7 @@ def build_sources(cfg: Config, runner: Runner, kind: str | None = None) -> list[
     """What to scan on this kind of machine (mac, windows, linux)."""
     kind = kind or platforms.current()
     pip = cfg.pip or next((p for p in ("pip3", "pip") if runner.which(p)), "pip3")
-    dev = [PipSource(runner, pip), NpmSource(runner)]
+    dev = [PipSource(runner, pip), NpmSource(runner), RuntimesSource(runner)]
     if kind == "windows":
         return [WindowsUpdateSource(runner), WingetSource(runner), *dev]
     if kind == "linux":

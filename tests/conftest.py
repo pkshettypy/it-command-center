@@ -7,6 +7,17 @@ from pathlib import Path
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """Tests never reach the internet: anything that tries gets an error straight away."""
+    import httpx
+
+    def blocked(*args, **kwargs):
+        raise RuntimeError("network access is disabled in tests")
+    for name in ("get", "post", "request"):
+        monkeypatch.setattr(httpx, name, blocked)
+
 from device_check.runner import Result
 
 BREW_OUTDATED = {

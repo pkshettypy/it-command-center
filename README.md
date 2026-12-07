@@ -35,9 +35,12 @@ device-check remove-agent    # stop the scheduled scans
 | **System updates** | Software Update | Windows Update | apt, with security updates marked |
 | **Apps** | `/Applications` and the App Store | Everything winget can see | apt packages you installed, and Snap |
 | **Developer tools** | Homebrew, pip, npm | pip, npm | pip, npm, and Homebrew if installed |
-| **Known security issues** | Python and npm packages, via [OSV.dev](https://osv.dev) | same | same, plus Ubuntu's security updates |
+| **Known security issues** | Python and npm packages via [OSV.dev](https://osv.dev); about 45 widely used apps and tools via the [National Vulnerability Database](https://nvd.nist.gov) | same | same, plus Ubuntu's own security updates |
+| **No longer supported** | macOS, Python, Node.js, PostgreSQL, OpenSSL and more, via [endoflife.date](https://endoflife.date) | Python, Node.js, PostgreSQL | Ubuntu itself, Python, Node.js |
 
-The most urgent items come first: system updates, security fixes, then major version upgrades, then small updates. **Upgrade all low-risk** handles the small updates and security fixes in one go, after showing you the list.
+Known vulnerabilities are also checked against [CISA's list of vulnerabilities attackers are exploiting right now](https://www.cisa.gov/known-exploited-vulnerabilities-catalog). Those come first, marked **critical**, followed by system updates, other security fixes, unsupported software, major version upgrades and small updates. **Upgrade all low-risk** handles the small updates and security fixes in one go, after showing you the list.
+
+The apps and tools checked against the National Vulnerability Database include Chrome, Firefox, Edge, Zoom, VS Code, Docker Desktop, Git, OpenSSL, curl, 7-Zip, VLC, Notepad++, WinRAR, PuTTY, Node.js and Python. The full list is in [`device_check/advisories.py`](device_check/advisories.py). Matching other apps by name would raise false alarms, so they're only checked for being out of date.
 
 It also points out what you **probably don't need**: Mac apps you haven't opened in three months, and packages that were installed for something else and that nothing uses any more.
 
@@ -65,7 +68,7 @@ It won't offer to remove anything the system or other software depends on: built
 - One change at a time. Right before each change it checks the installed version again, and does nothing if it changed since the scan.
 - Every scan and change is recorded in an activity log that shows if anyone has edited it.
 - The dashboard only runs on your own computer (127.0.0.1), and other websites can't send it commands.
-- **What leaves your computer:** package names and versions go to OSV.dev to check for known security issues, and on macOS the public Homebrew app catalog is downloaded. Nothing else. There's no tracking or analytics.
+- **What leaves your computer:** names and versions of installed packages and of the checked apps go to OSV.dev and the National Vulnerability Database, and product names such as "python" go to endoflife.date. CISA's exploited list and, on macOS, the public Homebrew app catalog are downloaded. Nothing else. There's no tracking or analytics.
 
 ## Settings
 
@@ -77,7 +80,10 @@ All optional, set as environment variables:
 | `DEVICE_CHECK_PROTECTED` | empty | Comma-separated names never to change, e.g. `python@3.12,postgresql@16` |
 | `DEVICE_CHECK_RESCAN_HOURS` | `6` | How often to rescan while the dashboard is open. `0` turns it off |
 | `DEVICE_CHECK_NOTIFY` | `1` | Desktop alert when a scan finds something new |
-| `DEVICE_CHECK_VULN_LOOKUP` | `1` | Check OSV.dev for known security issues |
+| `DEVICE_CHECK_VULN_LOOKUP` | `1` | Check Python and npm packages on OSV.dev |
+| `DEVICE_CHECK_NVD_LOOKUP` | `1` | Check apps and tools against the National Vulnerability Database |
+| `DEVICE_CHECK_NVD_API_KEY` | empty | Optional [free NVD API key](https://nvd.nist.gov/developers/request-an-api-key). Without one, NVD allows 5 requests every 30 seconds, so the first scan of the day takes a minute or two longer |
+| `DEVICE_CHECK_EOL_LOOKUP` | `1` | Check for software that no longer gets security fixes |
 | `DEVICE_CHECK_APP_CATALOG` | `1` | Download the Homebrew app catalog (macOS) |
 | `DEVICE_CHECK_BREW_UPDATE` | `1` | Run `brew update` before checking |
 | `DEVICE_CHECK_PIP` | `pip3`, else `pip` | Which pip to check |
@@ -89,7 +95,8 @@ All optional, set as environment variables:
 - Windows and Ubuntu support is new and has had less real-world use than macOS. Please [report anything that looks wrong](https://github.com/pkshettypy/it-command-center/issues).
 - On Linux, only apt-based systems (Ubuntu, Debian, Mint, Pop!_OS) are covered. Fedora, Arch and Flatpak aren't yet.
 - Only one Python is checked, the pip on your PATH. Virtual environments aren't.
-- Security issues are checked for Python and npm packages only, not yet for apps, Homebrew or winget.
+- Apps and tools outside the checked list are only checked for being out of date, not for known vulnerabilities.
+- Ubuntu packages rely on Ubuntu's own security updates. Ubuntu fixes holes without changing version numbers, so checking them against the National Vulnerability Database would raise false alarms.
 - Mac app versions come from Homebrew's catalog. A few apps aren't in it.
 - winget sometimes shortens long app IDs. Those apps are listed but not changed.
 - The first time you remove a Mac app, macOS asks for permission to let Device Check use Finder.

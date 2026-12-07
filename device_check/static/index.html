@@ -27,7 +27,7 @@
   button.danger { color: var(--crit); }
   button:disabled { opacity: .5; cursor: default; }
   main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 60px; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 12px; margin-bottom: 16px; }
   .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
   .tile .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .tile .l { color: var(--muted); font-size: 13px; }
@@ -132,14 +132,15 @@ const LABEL = () => Object.fromEntries(state.sources.map(s => [s.name, s.label])
 function render() {
   const m = state.machine;
   $("machine").textContent = `${m.os} · ${m.user}`;
-  $("lastscan").innerHTML = state.scanning ? `<span class="spin"></span>Scanning this computer… this can take a minute`
+  $("lastscan").innerHTML = state.scanning ? `<span class="spin"></span>${esc(state.phase || "Scanning this computer… this can take a minute")}`
     : state.last_scan ? "Last scan " + esc(new Date(state.last_scan).toLocaleString()) : "Not scanned yet";
   $("scanbtn").disabled = state.scanning;
   if (state.pilot_url) { $("pilot").href = state.pilot_url; $("pilot").hidden = false; }
 
   const s = state.summary;
-  const tiles = [[s.need_attention, "Need attention"], [s.security, "Known security issues"], [s.system_updates, "System updates"],
-                 [s.major, "Major upgrades"], [s.low_risk, "Low-risk, can batch"], [s.installed, "Installed items checked"]];
+  const tiles = [[s.need_attention, "Need attention"], [s.exploited, "Actively exploited"], [s.security, "Known security issues"],
+                 [s.unsupported, "No longer supported"], [s.system_updates, "System updates"], [s.major, "Major upgrades"],
+                 [s.low_risk, "Low-risk, can batch"], [s.installed, "Installed items checked"]];
   $("tiles").innerHTML = tiles.map(([v, l]) => `<div class="tile"><div class="v">${state.last_scan ? esc(v) : "–"}</div><div class="l">${esc(l)}</div></div>`).join("");
 
   const errs = Object.entries(state.errors || {});
@@ -211,9 +212,16 @@ function renderTable() {
   bindActs();
 }
 
-function vulnLinks(v) {
+function vulnLinks(v, hot) {
   if (!v.length) return "";
-  return `<div class="sys">${v.slice(0, 4).map(id => `<a href="https://osv.dev/vulnerability/${encodeURIComponent(id)}" target="_blank" rel="noopener noreferrer">${esc(id)}</a>`).join(" · ")}${v.length > 4 ? ` +${v.length - 4}` : ""}</div>`;
+  hot = hot || [];
+  // Exploited ones first. CVE ids open NVD; others (GHSA, PYSEC) open OSV.dev.
+  const ids = [...hot, ...v.filter(id => !hot.includes(id))];
+  const link = id => {
+    const url = id.startsWith("CVE-") ? `https://nvd.nist.gov/vuln/detail/${encodeURIComponent(id)}` : `https://osv.dev/vulnerability/${encodeURIComponent(id)}`;
+    return `<a href="${url}" target="_blank" rel="noopener noreferrer">${esc(id)}</a>${hot.includes(id) ? ' <b class="critical">exploited</b>' : ""}`;
+  };
+  return `<div class="sys">${ids.slice(0, 4).map(link).join(" · ")}${ids.length > 4 ? ` +${ids.length - 4}` : ""}</div>`;
 }
 
 // One cell for an item or finding: its latest action if any, else the buttons it allows.
@@ -246,8 +254,8 @@ function row(f) {
   const L = LABEL();
   return `<tr><td><span class="pill ${f.severity}">${esc(f.severity)}</span></td>
     <td><b>${esc(f.name)}</b> <span class="sys">${esc(L[f.source] || f.source)}${["formula", "cask"].includes(f.kind) ? " " + esc(f.kind) : ""}</span>
-      <div>${esc(f.title)}</div><div class="muted">${esc(f.detail)}</div>${vulnLinks(f.vulns)}</td>
-    <td class="ver">${esc(f.installed)}<br><span class="muted">→ ${esc(f.latest ?? "?")}</span>${f.change && !["none", "system", "unknown"].includes(f.change) ? `<div class="sys">${esc(f.change)}</div>` : ""}</td>
+      <div>${esc(f.title)}</div><div class="muted">${esc(f.detail)}</div>${vulnLinks(f.vulns, f.exploited)}</td>
+    <td class="ver">${esc(f.installed)}${f.latest && f.latest !== f.installed ? `<br><span class="muted">→ ${esc(f.latest)}</span>` : ""}${f.change && !["none", "system", "unknown"].includes(f.change) ? `<div class="sys">${esc(f.change)}</div>` : ""}</td>
     <td>${actionCell(f, f.fix, f.fix_note || "Update it by hand.")}</td></tr>`;
 }
 

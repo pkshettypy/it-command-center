@@ -10,6 +10,8 @@ from typing import Callable
 from . import platforms
 from . import vulns as vulns_mod
 from .actions import ActionError, Actions
+from .advisories import Advisories
+from .eol import EndOfLife
 from .audit import AuditLog
 from .config import Config, build_sources
 from .engine import SOURCE_LABEL, brief, collect_all, findings_for, low_risk, summarize, unused
@@ -22,7 +24,8 @@ from .sources.base import Source, SourceError
 class Service:
     def __init__(self, cfg: Config, runner: Runner | None = None, sources: list[Source] | None = None,
                  vuln_lookup: Callable[[list[Item]], dict[str, list[str]]] | None = None,
-                 notifier: Callable[[str, str], None] | None = None):
+                 notifier: Callable[[str, str], None] | None = None,
+                 advisories: Advisories | None = None, eol: EndOfLife | None = None):
         self.cfg = cfg
         self.runner = runner or Runner()
         self.sources = sources if sources is not None else build_sources(cfg, self.runner)
@@ -30,6 +33,9 @@ class Service:
         self.vuln_lookup = vuln_lookup or vulns_mod.lookup
         self.notifier = notifier or (lambda t, m: notify(self.runner, t, m))
         cfg.data_dir.mkdir(parents=True, exist_ok=True)
+        self.advisories = advisories or Advisories(cfg.data_dir, api_key=cfg.nvd_api_key, enabled=cfg.nvd_lookup)
+        self.eol = eol or EndOfLife(cfg.data_dir, enabled=cfg.eol_lookup)
+        self.phase = ""
         self.audit = AuditLog(cfg.data_dir / "audit.jsonl")
         self.actions = Actions(self.by_name, self.audit, self.runner, on_change=self._save)
         self.state_path = cfg.data_dir / "state.json"
@@ -93,21 +99,48 @@ class Service:
                     found = self.vuln_lookup(items)
                 except Exception as e:
                     errors["vulnerabilities"] = f"security lookup unavailable ({type(e).__name__})"
+            unsupported: dict[str, dict] = {}
+            try:
+                unsupported = self.eol.check(items)
+            except Exception as e:
+                errors["end of support"] = f"endoflife.date unavailable ({type(e).__name__})"
             previous = {f.id for f in self.findings}
-            findings = findings_for(items, found, self.by_name, self.cfg.protected)
+            findings = findings_for(items, found, self.by_name, self.cfg.protected, unsupported=unsupported)
+            # Show these results now; the vulnerability database is slower (rate-limited).
             with self._lock:
-                self.items, self.findings, self.errors = items, findings, errors
+                self.items, self.findings, self.errors = items, findings, dict(errors)
                 self.last_scan = utcnow().isoformat()
+                self.phase = "Checking apps against the vulnerability database…"
+            self._save()
+            exploited: set[str] = set()
+            try:
+                nvd = self.advisories.lookup(items)
+                if nvd or found:
+                    exploited = self.advisories.exploited()
+                for key, ids in nvd.items():
+                    found[key] = sorted(set(found.get(key, [])) | set(ids))
+            except Exception as e:
+                errors["vulnerability database"] = f"NVD unavailable ({type(e).__name__})"
+            for source, problems in (("vulnerability database", self.advisories.errors),
+                                     ("end of support", self.eol.errors)):
+                if problems:
+                    errors.setdefault(source, "couldn't check " + "; ".join(problems[:5]))
+            self.advisories.errors, self.eol.errors = [], []
+            findings = findings_for(items, found, self.by_name, self.cfg.protected,
+                                    exploited=exploited, unsupported=unsupported)
+            with self._lock:
+                self.findings, self.errors, self.phase = findings, errors, ""
             summary = summarize(items, findings)
             self.audit.record("scan", actor, installed=summary["installed"], need_attention=summary["need_attention"],
-                              security=summary["security"], system_updates=summary["system_updates"],
+                              security=summary["security"], exploited=summary["exploited"], unsupported=summary["unsupported"],
+                              system_updates=summary["system_updates"],
                               failed_sources=",".join(errors) or "none")
             new = [f for f in findings if f.id not in previous]
             if self.cfg.notify and new:
                 self.notifier("Device Check", self._alert_text(summary, len(new)))
             self._save()
         finally:
-            self.scanning = False
+            self.scanning, self.phase = False, ""
         return self.snapshot()
 
     @staticmethod
@@ -240,6 +273,7 @@ class Service:
             "machine": {"os": platforms.os_label(), "kind": platforms.current(),
                         "user": getpass.getuser(), "host": platform.node()},
             "scanning": self.scanning,
+            "phase": self.phase,
             "busy": self.actions.busy(),
             "last_scan": self.last_scan,
             "summary": summary,
