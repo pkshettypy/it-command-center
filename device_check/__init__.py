@@ -1,2 +1,3 @@
-"""Device Check: finds outdated and vulnerable software on this Mac and upgrades it with your approval."""
-__version__ = "0.1.1"
+"""Device Check: finds outdated, vulnerable and unsupported software on macOS, Windows and Ubuntu,
+and upgrades or uninstalls it with your approval."""
+__version__ = "0.2.0"
