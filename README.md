@@ -1,8 +1,8 @@
 # Device Check
 
-Device Check scans your computer (**macOS, Windows or Ubuntu**) for software that's out of date or has a known security issue. It suggests what to fix first, and upgrades or uninstalls things only after you approve. There's nothing to set up: open it and the scan starts.
+Device Check scans your computer (**macOS, Windows or Ubuntu**) for software that's out of date, has a known security issue, or no longer gets security fixes. It flags anything attackers are exploiting right now, suggests what to fix first, and upgrades or uninstalls things only after you approve. There's nothing to set up: open it and the scan starts.
 
-![Device Check dashboard: summary tiles, a suggested order of fixes, and a ranked list of outdated and vulnerable software](docs/dashboard.png)
+![Device Check dashboard: summary tiles including actively exploited and unsupported software, a suggested order of fixes, and a ranked list led by an actively exploited Node.js vulnerability](docs/dashboard.png)
 
 ## Install
 
@@ -34,7 +34,7 @@ device-check remove-agent    # stop the scheduled scans
 |---|---|---|---|
 | **System updates** | Software Update | Windows Update | apt, with security updates marked |
 | **Apps** | `/Applications` and the App Store | Everything winget can see | apt packages you installed, and Snap |
-| **Developer tools** | Homebrew, pip, npm | pip, npm | pip, npm, and Homebrew if installed |
+| **Developer tools** | Homebrew, pip, npm, and the Python and Node.js on your PATH | pip, npm, Python, Node.js | pip, npm, Python, Node.js, and Homebrew if installed |
 | **Known security issues** | Python and npm packages via [OSV.dev](https://osv.dev); about 45 widely used apps and tools via the [National Vulnerability Database](https://nvd.nist.gov) | same | same, plus Ubuntu's own security updates |
 | **No longer supported** | macOS, Python, Node.js, PostgreSQL, OpenSSL and more, via [endoflife.date](https://endoflife.date) | Python, Node.js, PostgreSQL | Ubuntu itself, Python, Node.js |
 
