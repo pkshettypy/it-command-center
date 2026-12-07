@@ -29,10 +29,10 @@ class RuntimesSource(Source):
             if not exe:
                 continue
             try:
-                real = str(Path(exe).resolve())
+                parts = {p.lower() for p in Path(exe).resolve().parts}
             except OSError:
-                real = exe
-            if "/Cellar/" in real or "/homebrew/" in real.lower():
+                parts = {p.lower() for p in Path(exe).parts}
+            if parts & {"cellar", "homebrew", ".linuxbrew"}:
                 continue   # the Homebrew source covers it
             r = self.runner.run([exe, "--version"], timeout=20)
             m = re.search(pattern, r.out + r.err)

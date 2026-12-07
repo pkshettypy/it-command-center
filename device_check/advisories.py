@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import re
 import time
 import urllib.parse
 from pathlib import Path
@@ -112,10 +113,34 @@ def _comparable(a: str, b: str) -> bool:
     return bool(x and y) and (x[0] >= 1000) == (y[0] >= 1000)
 
 
+PRERELEASE = {"a", "alpha", "b", "beta", "rc", "dev", "pre", "preview"}
+
+
+def _vkey(v: str) -> tuple:
+    """Sort key that understands letters: 1.1.1 < 1.1.1a < 1.1.1w, and 3.13.0rc1 < 3.13.0.
+    A single letter right after a digit (OpenSSL's 1.1.1w) is a later release, not a beta."""
+    key = []
+    for m in re.finditer(r"\d+|[A-Za-z]+", v):
+        tok = m.group()
+        if tok.isdigit():
+            key.append((3, int(tok)))
+        elif tok.lower() in PRERELEASE and not (len(tok) == 1 and m.start() and v[m.start() - 1].isdigit()
+                                                 and m.end() == len(v)):
+            key.append((0, tok.lower()))
+        else:
+            key.append((2, tok.lower()))
+    # Drop trailing zeros from the leading numbers only (3.12 == 3.12.0, and 3.13.0rc1 < 3.13.0).
+    lead = next((i for i, k in enumerate(key) if k[0] != 3), len(key))
+    head, rest = key[:lead], key[lead:]
+    while head and head[-1] == (3, 0):
+        head.pop()
+    return tuple(head + rest)
+
+
 def _cmp(a: str, b: str) -> int:
-    x, y = numbers(a), numbers(b)
+    x, y = _vkey(a), _vkey(b)
     n = max(len(x), len(y))
-    x, y = x + (0,) * (n - len(x)), y + (0,) * (n - len(y))
+    x, y = x + ((1, ""),) * (n - len(x)), y + ((1, ""),) * (n - len(y))
     return (x > y) - (x < y)
 
 
@@ -155,11 +180,12 @@ def affects(cve: dict, cpe: str, version: str) -> bool:
 
 
 def nvd_version(item: Item) -> str:
-    """6.1.10 (38818) -> 6.1.10, 3.3.2_1 -> 3.3.2, v22.1.0 -> 22.1.0"""
-    parts = numbers(item.installed.lstrip("vV"))
-    if item.source == "homebrew" and len(parts) == 4 and "_" in item.installed:
-        parts = parts[:3]   # Homebrew's _1 revision suffix is a rebuild, not an upstream version
-    return ".".join(str(p) for p in parts)
+    """6.1.10 (38818) -> 6.1.10, 3.3.2_1 -> 3.3.2, v22.1.0 -> 22.1.0, 1.1.1w stays 1.1.1w"""
+    v = item.installed.strip().lstrip("vV").split(" ")[0].split("(")[0].split(",")[0]
+    if item.source == "homebrew":
+        v = re.sub(r"_\d+$", "", v)   # Homebrew's _1 revision suffix is a rebuild, not an upstream version
+    v = re.sub(r"[^0-9A-Za-z.\-+]", "", v)
+    return v if numbers(v) else ""
 
 
 class Advisories:
@@ -221,7 +247,7 @@ class Advisories:
         found: dict[str, list[str]] = {}
         failed: set[str] = set()
         for item, cpe, version in targets:
-            key = f"v3:{cpe}:{version}"   # bump when affects() changes, so old results are re-checked
+            key = f"v4:{cpe}:{version}"   # bump when affects() changes, so old results are re-checked
             hit = cache.get(key)
             if not hit or self._now() - hit["t"] > DAY:
                 try:

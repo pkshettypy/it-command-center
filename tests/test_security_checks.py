@@ -66,6 +66,8 @@ def test_versions_are_cleaned_for_nvd():
     assert nvd_version(item("apps", "zoom.us", "6.1.10 (38818)")) == "6.1.10"
     assert nvd_version(item("homebrew", "openssl@3", "3.3.2_1", kind="formula")) == "3.3.2"
     assert nvd_version(item("runtimes", "Node.js", "v22.1.0")) == "22.1.0"
+    assert nvd_version(item("homebrew", "openssl@1.1", "1.1.1w", kind="formula")) == "1.1.1w"
+    assert nvd_version(item("homebrew", "mysql", "26.10.0_1", kind="formula")) == "26.10.0"
 
 
 # ---- NVD lookups -------------------------------------------------------------
@@ -278,3 +280,10 @@ def test_only_counts_cves_that_affect_this_product_and_version():
     # NVD sometimes bounds a range with a git snapshot date: 9.1 isn't "before 2025-01-13"
     assert not affects(vulnerable("CVE-2025-25468", "ffmpeg:ffmpeg", versionEndExcluding="2025-01-13"), "ffmpeg:ffmpeg", "9.1")
     assert affects(vulnerable("CVE-8", "sqlite:sqlite", versionEndExcluding="3.49.1"), "sqlite:sqlite", "3.48.0")
+    # OpenSSL letter releases: 1.1.1w is long past the 1.1.1a fix, and isn't the bare "1.1.1"
+    ossl = "openssl:openssl"
+    assert not affects(vulnerable("CVE-2018-0734", ossl, versionStartIncluding="1.1.1", versionEndExcluding="1.1.1a"), ossl, "1.1.1w")
+    assert affects(vulnerable("CVE-X", ossl, versionStartIncluding="1.1.1", versionEndExcluding="1.1.1x"), ossl, "1.1.1w")
+    assert not affects(vulnerable("CVE-Y", ossl, "1.1.1"), ossl, "1.1.1w")
+    assert affects(vulnerable("CVE-Z", py, versionEndExcluding="3.13.0"), py, "3.13.0rc1")          # rc is before release
+    assert affects(vulnerable("CVE-W", py, "3.12"), py, "3.12.0")                                   # 3.12 == 3.12.0

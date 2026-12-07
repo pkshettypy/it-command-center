@@ -10,7 +10,11 @@ def clean(text: str) -> str:
     return str(text).replace("%", "%25").replace("\r", " ").replace("\n", " ")[:900]
 
 
-state = json.load(open(sys.argv[1], encoding="utf-8"))
+try:
+    state = json.load(open(sys.argv[1], encoding="utf-8"))
+except FileNotFoundError:
+    print("::warning title=No scan results::The scan didn't run, so there is nothing to summarise.")
+    sys.exit(0)
 items, findings, errors = state["items"], state["findings"], state["errors"]
 installed = Counter(i["source"] for i in items)
 attention = Counter(f["source"] for f in findings)
