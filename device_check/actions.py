@@ -5,6 +5,8 @@ upgrade we re-read the installed version and do nothing if it already changed; e
 step is written to the audit log."""
 from __future__ import annotations
 
+import re
+
 import shlex
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -37,6 +39,14 @@ def failure_hint(cmd: list[str], out: str, code: int) -> tuple[str, str | None]:
                     "Use “Run in Terminal” and type your password there.", terminal)
     else:
         terminal = platforms.shell_join(cmd)
+    owner = re.search(r'sudo chown -R (\d+:\d+) "([^"\n]+)"', out)
+    if owner and "root-owned files" in low:
+        # npm's own advice: files an old "sudo npm" left behind. Hand them back, then try again
+        # as the person, rather than running npm itself with sudo, which makes more of them.
+        uid, folder = owner.groups()
+        return ("Some files in your npm folder belong to the administrator (root), left behind by an earlier "
+                "“sudo npm”. “Run in Terminal” gives them back to you, then runs this again without sudo.",
+                f"sudo chown -R {uid} {platforms.shell_join([folder])} && {terminal}")
     if "eacces" in low or "permission denied" in low or "operation not permitted" in low or "access is denied" in low:
         if windows:
             return ("Needs administrator rights. “Run in Terminal” opens an administrator PowerShell "

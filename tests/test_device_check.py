@@ -203,6 +203,12 @@ def test_failure_gives_a_useful_hint(tmp_path, apps_dir):
     opened = svc.runner.calls[-1]
     assert opened[0] == "osascript" and opened[-1] == a.terminal_command   # passed as an argument, not script text
     assert failure_hint(["pip3"], "error: externally-managed-environment", 1)[1] is None
+    # npm's cache with files left by an old "sudo npm": hand them back, don't run npm with sudo again
+    msg, term = failure_hint(["npm", "cache", "clean", "--force"],
+                             'npm error Your cache folder contains root-owned files, due to a bug in previous versions\n'
+                             'npm error   sudo chown -R 501:20 "/Users/sam/.npm"\n', 1)
+    assert "belong to the administrator" in msg
+    assert term == "sudo chown -R 501:20 /Users/sam/.npm && npm cache clean --force"
 
 
 def test_batch_only_takes_low_risk(tmp_path, apps_dir):
