@@ -191,10 +191,11 @@ class Actions:
                 self._finish(a, ActionStatus.failed, msg)
                 return
             if a.fix == "uninstall" and src:
-                gone = src.current_version(item) is None
+                gone = src.is_removed(item)
                 a.undo_command = a.undo_command or src.undo_after_uninstall(item, r.out)
                 self._finish(a, ActionStatus.done if gone else ActionStatus.failed,
-                             "Removed." if gone else f"The command finished but {a.name} is still installed. See the output.")
+                             src.removed_message(item) if gone else
+                             f"The command finished but {a.name} is still there. See the output.")
             elif a.fix == "upgrade" and src:
                 after = src.current_version(item)
                 msg = f"Upgraded to {after}." if after else "Upgrade finished."
@@ -211,9 +212,11 @@ class Actions:
         r = self.runner.run(a.undo_command or [], timeout=self.timeout, env=ENV)
         a.output = (r.out + ("\n" + r.err if r.err else ""))[-4000:]
         if r.ok:
+            src = self.sources.get(a.source)
             a.status, a.result = ActionStatus.undone, \
                 ("Back in place." if a.fix == "uninstall" and a.source == "apps" else
-                 "Reinstalled." if a.fix == "uninstall" else f"Back on {a.from_version}.")
+                 (src.undone_message(Item(**a.item)) if src else "Reinstalled.") if a.fix == "uninstall" else
+                 f"Back on {a.from_version}.")
         else:
             a.status = ActionStatus.undo_failed
             a.result, a.terminal_command = failure_hint(a.undo_command or [], a.output, r.code)

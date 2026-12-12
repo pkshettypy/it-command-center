@@ -86,6 +86,9 @@ class SettingCheck(BaseModel):
     open: str | None = None        # settings page to open (a URL or settings URI)
     terminal: str | None = None    # command for a terminal; the person types any password there
     audits: list[str] = Field(default_factory=list)   # audits that usually ask about it
+    area: str = "settings"         # settings | packages | secrets | extensions
+    path: str | None = None        # the file or folder it's about, if any
+    open_argv: list[str] | None = None   # a command that opens the place to fix it (e.g. a browser's extensions page)
 
 
 class ActionStatus(str, Enum):

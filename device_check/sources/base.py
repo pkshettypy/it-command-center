@@ -55,6 +55,16 @@ class Source:
         """For removals whose undo depends on what happened (e.g. where the Trash put it)."""
         return None
 
+    def is_removed(self, item: Item) -> bool:
+        """Checked after a removal ran: did it work?"""
+        return self.current_version(item) is None
+
+    def removed_message(self, item: Item) -> str:
+        return "Removed."
+
+    def undone_message(self, item: Item) -> str:
+        return "Reinstalled."
+
 
 def safe(name: str) -> str:
     if not SAFE_NAME.match(name):

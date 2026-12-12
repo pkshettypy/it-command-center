@@ -24,7 +24,16 @@ def no_real_settings(monkeypatch):
     """Tests never read the real computer's security settings. Tests about settings pass
     their own checker, or build MacChecks / WindowsChecks / LinuxChecks with a fake runner."""
     import device_check.service as service
+    from device_check.sweep import SweepResult
     monkeypatch.setattr(service, "checker_for", lambda *a, **k: (lambda: []))
+
+    class NoSweep:
+        """No folder walk, browser profiles, startup items or disk sizes from the real computer."""
+        sources: list = []
+
+        def run(self):
+            return SweepResult()
+    monkeypatch.setattr(service, "sweep_for", lambda *a, **k: NoSweep())
 
 from device_check.runner import Result
 

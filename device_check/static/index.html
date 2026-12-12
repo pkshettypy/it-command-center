@@ -22,14 +22,14 @@
   .spacer { flex: 1; }
   input, button { font: inherit; }
   input { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
-  button { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+  button { white-space: nowrap; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.danger { color: var(--crit); }
   button:disabled { opacity: .5; cursor: default; }
   main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 60px; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 12px; margin-bottom: 16px; }
   .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
-  .tile .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tile .v { white-space: nowrap; font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .tile .l { color: var(--muted); font-size: 13px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
   .card h2 { font-size: 15px; margin: 0 0 6px; }
@@ -58,6 +58,7 @@
   @keyframes r { to { transform: rotate(360deg); } }
   a { color: var(--accent); }
   .intro { color: var(--muted); font-size: 13px; margin: -4px 0 10px; }
+  h2.section { font-size: 15px; margin: 22px 0 8px; }
   .st { font-size: 12px; font-weight: 650; white-space: nowrap; }
   .st.fail { color: var(--crit); } .st.warn { color: var(--med); } .st.pass { color: var(--ok); } .st.unknown, .st.ignored { color: var(--muted); }
   .audits { font-size: 12px; color: var(--muted); margin-top: 4px; }
@@ -99,13 +100,15 @@
   <div class="help-body">
     <nav class="toc">
       <a href="#help-start">Getting started</a><a href="#help-attention">Needs attention</a><a href="#help-settings">Security settings</a>
+      <a href="#help-exposures">Secrets and packages</a><a href="#help-startup">Extensions and startup</a><a href="#help-disk">Disk space</a>
       <a href="#help-fixing">Fixing things</a><a href="#help-all">Everything installed</a><a href="#help-changes">Changes and log</a>
       <a href="#help-schedule">Daily scans</a><a href="#help-privacy">Privacy</a><a href="#help-options">Options</a><a href="#help-trouble">Problems</a>
     </nav>
 
     <h3 id="help-start">Getting started</h3>
-    <p>Device Check looks at this computer for three things: software that's out of date or has a known security hole,
-      software that no longer gets security fixes, and security settings that are off. It scans as soon as it opens,
+    <p>Device Check looks at this computer for software that's out of date or has a known security hole,
+      software that no longer gets security fixes, security settings that are off, malicious packages and exposed secrets in your projects,
+      browser extensions and startup items worth a look, and disk space you can safely get back. It scans as soon as it opens,
       every few hours while it stays open, and whenever you press <b>Scan now</b>. Scanning only reads; nothing changes until you approve it.</p>
     <p>Start with the <b>Suggested order</b> at the top. It lists what to do first, most urgent at the top.</p>
 
@@ -135,6 +138,43 @@
       Some settings, like disk encryption on Ubuntu or Secure Boot, can't be switched from inside the system, and the steps say what to do instead.
       Press <b>Scan now</b> afterwards to see the new status.</p>
     <p>The screen should lock within <b id="help-lock">15 minutes</b> without use, counting the screen saver or display sleep plus any delay before a password is needed.</p>
+
+    <h3 id="help-exposures">Secrets and packages</h3>
+    <p><b>Malicious packages.</b> Device Check looks through your home folder for projects: npm, Yarn and pnpm lock files,
+      Poetry, uv and Pipenv lock files, and Python virtual environments. Each package is checked against OSV.dev's list of
+      packages published on purpose to steal data or take over computers. If one turns up, treat the computer as exposed:
+      remove the package, then change any passwords and keys used on it. Packages from private registries, local folders and git
+      are left out and never sent anywhere. The search skips hidden folders, Library and cloud-sync folders, and stops after about 25 seconds.</p>
+    <p><b>Secrets.</b> Looks for passwords, keys and tokens left where others could find them:</p>
+    <ul>
+      <li>A <code>.env</code> file committed to git, so anyone with the repository has the keys. Remove it from git, add it to <code>.gitignore</code>, and change the keys.</li>
+      <li>A <code>.env</code> file holding a token that git isn't told to ignore, so the next commit could publish it.</li>
+      <li>Tokens typed into your shell history.</li>
+      <li>Plain-text credentials in AWS, npm, PyPI, git, Docker and GitHub CLI config files. These are normal, but a keychain or a short-lived login is safer.</li>
+      <li>SSH keys with no passphrase. <b>Fix in Terminal</b> runs <code>ssh-keygen -p</code> so you can add one; the key itself doesn't change.</li>
+    </ul>
+    <p>Only well-known token formats are matched, such as AWS, GitHub, Stripe, OpenAI and Anthropic keys. Secret values are never shown, saved
+      or sent: the dashboard shows the kind of secret and its last 4 characters, so you can tell which one it is.</p>
+
+    <h3 id="help-startup">Extensions and startup</h3>
+    <p><b>Browser extensions</b> in Chrome, Edge, Brave, Chromium, Vivaldi, Arc and Firefox. An extension is flagged when it came from
+      outside the browser's store, or can read and change everything on every website you visit. Extensions installed by your organization
+      are listed but not flagged. <b>Open extensions page</b> takes you to the browser's page for it, where you can remove it.
+      On a Mac, if extensions show as <b>Couldn't check</b>, give your terminal Full Disk Access in System Settings &gt; Privacy &amp; Security.</p>
+    <p><b>Starts at login</b> lists programs that start by themselves, apart from the system's own: Launch Agents and Daemons on a Mac,
+      Run keys and the Startup folder on Windows, and autostart entries on Ubuntu. Items whose program is gone, or that aren't signed by a known
+      developer, are flagged. <b>Turn off</b> stops it starting at login, the same as the switch in the system's own settings, and <b>Undo</b>
+      turns it back on. Leftover files whose program is gone can be moved to the Trash instead.</p>
+
+    <h3 id="help-disk">Disk space</h3>
+    <p>Lists space you can get back without losing anything you made, when it's over 100 MB:</p>
+    <ul>
+      <li>Caches from Homebrew, npm, pip, Yarn, pnpm, Go and Docker's build cache. <b>Clean up</b> runs each tool's own clean-up command.
+        They fill again as you install things, so there's nothing to undo.</li>
+      <li>Xcode's DerivedData build files, which Xcode rebuilds.</li>
+      <li><code>node_modules</code> folders in projects nothing has changed in for 90 days. <code>npm install</code> brings them back.</li>
+    </ul>
+    <p>Folders go to the Trash, so <b>Undo</b> puts them back until you empty it. On Windows they go to the Recycle Bin; restore them from there.</p>
 
     <h3 id="help-fixing">Fixing things</h3>
     <ul>
@@ -167,7 +207,8 @@
     <h3 id="help-privacy">Privacy</h3>
     <p>The dashboard only runs on this computer, and other websites can't send it commands. Names and versions of installed packages and
       checked apps go to OSV.dev and the National Vulnerability Database, and product names such as “python” go to endoflife.date.
-      Security settings never leave this computer. There's no tracking or analytics.</p>
+      Names and versions of public npm and PyPI packages in your projects go to OSV.dev to check for malicious ones; project names and paths don't.
+      Security settings, secrets, browser extensions and startup items never leave this computer, and secret values aren't saved anywhere. There's no tracking or analytics.</p>
 
     <h3 id="help-options">Options</h3>
     <p>Set these as environment variables before starting Device Check, for example <code>DEVICE_CHECK_LOCK_MINUTES=10 device-check</code>.</p>
@@ -175,6 +216,12 @@
       <tr><td><code>DEVICE_CHECK_LOCK_MINUTES</code></td><td>The longest the screen may stay unlocked without use. Default 15</td></tr>
       <tr><td><code>DEVICE_CHECK_SETTINGS_IGNORE</code></td><td>Settings to mark as ignored, so they don't count, comma-separated, e.g. <code>remote_access,admin_account</code></td></tr>
       <tr><td><code>DEVICE_CHECK_SETTINGS_CHECK</code></td><td><code>0</code> turns the security settings checks off</td></tr>
+      <tr><td><code>DEVICE_CHECK_PROJECT_DIRS</code></td><td>Where to look for projects, instead of your whole home folder. Separate folders with <code>:</code> (<code>;</code> on Windows)</td></tr>
+      <tr><td><code>DEVICE_CHECK_PROJECTS</code></td><td><code>0</code> turns off the malicious package check</td></tr>
+      <tr><td><code>DEVICE_CHECK_SECRETS</code></td><td><code>0</code> turns off the secrets check</td></tr>
+      <tr><td><code>DEVICE_CHECK_EXTENSIONS</code></td><td><code>0</code> turns off the browser extensions check</td></tr>
+      <tr><td><code>DEVICE_CHECK_STARTUP</code></td><td><code>0</code> turns off the startup items list</td></tr>
+      <tr><td><code>DEVICE_CHECK_DISK</code></td><td><code>0</code> turns off the disk space list</td></tr>
       <tr><td><code>DEVICE_CHECK_PROTECTED</code></td><td>Packages never to change, e.g. <code>python@3.12,postgresql@16</code></td></tr>
       <tr><td><code>DEVICE_CHECK_RESCAN_HOURS</code></td><td>How often to rescan while the dashboard is open. Default 6, <code>0</code> turns it off</td></tr>
       <tr><td><code>DEVICE_CHECK_NOTIFY</code></td><td><code>0</code> turns off desktop alerts</td></tr>
@@ -188,6 +235,8 @@
       <li><b>Some checks were skipped</b>: a tool isn't installed or didn't answer. The reason is shown; the rest of the scan still counts.</li>
       <li><b>Missing or wrong token</b>: reload the page. Each start of Device Check makes a new one.</li>
       <li><b>macOS asks about Finder</b> the first time you remove an app: allow it, so the app can go to the Trash.</li>
+      <li><b>macOS asks about Desktop, Documents or Downloads</b> during a scan: that's the project search. Allow it to include projects
+        there, or set <code>DEVICE_CHECK_PROJECT_DIRS</code> to where your projects live.</li>
       <li>Something looks wrong? <a href="https://github.com/pkshettypy/it-command-center/issues" target="_blank" rel="noopener noreferrer">Report it on GitHub</a>.</li>
     </ul>
   </div>
@@ -214,7 +263,7 @@ let linked = location.hash.slice(1);
 async function load() {
   try {
     state = await api("/api/state");
-    if (linked && ["attention", "settings", "all", "changes", "log"].includes(linked)) tab = linked;
+    if (linked && ["attention", "settings", "exposures", "startup", "disk", "all", "changes", "log"].includes(linked)) tab = linked;
     render();
     if (linked.startsWith("help")) help(linked === "help" ? "" : linked);
     linked = "";
@@ -275,8 +324,9 @@ function render() {
   const s = state.summary;
   const tiles = [[s.need_attention, "Need attention"], [s.exploited, "Actively exploited"],
                  ...(state.settings_options.enabled ? [[s.settings_to_fix, "Security settings to fix"]] : []), [s.security, "Known security issues"],
-                 [s.unsupported, "No longer supported"], [s.system_updates, "System updates"], [s.major, "Major upgrades"],
-                 [s.low_risk, "Low-risk, can batch"], [s.installed, "Installed items checked"]];
+                 [s.unsupported, "No longer supported"], [s.system_updates, "System updates"],
+                 [(s.malicious || 0) + (s.secrets_to_fix || 0), "Malicious packages and exposed secrets"],
+                 [bytes(s.disk_bytes || 0), "Space you can free"], [s.installed, "Installed items checked"]];
   $("tiles").innerHTML = tiles.map(([v, l]) => `<div class="tile"><div class="v">${state.last_scan ? esc(v) : "–"}</div><div class="l">${esc(l)}</div></div>`).join("");
 
   const errs = Object.entries(state.errors || {});
@@ -300,7 +350,12 @@ function render() {
 
   const settingsTab = state.settings_options.enabled ? [["settings", `Security settings (${s.settings_to_fix ? s.settings_to_fix + " to fix" : s.settings_checked})`]] : [];
   if (tab === "settings" && !settingsTab.length) tab = "attention";
-  const tabs = [["attention", `Needs attention (${state.findings.length})`], ...settingsTab, ["all", `Everything installed (${state.items.length})`],
+  const startupCount = (state.extras || []).filter(i => i.source === "startup").length;
+  const sweepTabs = [
+    ["exposures", `Secrets & packages (${(s.malicious || 0) + (s.secrets_to_fix || 0) + (s.secrets_to_review || 0)})`],
+    ["startup", `Extensions & startup (${(s.extensions || 0) + startupCount})`],
+    ["disk", `Disk space (${bytes(s.disk_bytes || 0)})`]];
+  const tabs = [["attention", `Needs attention (${state.findings.length})`], ...settingsTab, ...sweepTabs, ["all", `Everything installed (${state.items.length})`],
                 ["changes", `Changes (${state.actions.length})`], ["log", "Activity log"]];
   $("tabs").innerHTML = tabs.map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-tab="${k}">${esc(l)}</button>`).join("");
   document.querySelectorAll("[data-tab]").forEach(el => el.onclick = () => { tab = el.dataset.tab; render(); });
@@ -308,6 +363,9 @@ function render() {
     attention: ["Out-of-date, unsafe or unsupported software, most serious first. Nothing changes until you approve it.", "help-attention"],
     settings: ["Settings security audits ask about for every laptop. Open the settings page, or fix in Terminal, then Scan now.", "help-settings"],
     all: ["Everything found on this computer, and what's probably not needed any more.", "help-all"],
+    exposures: ["Known malicious packages in your projects, and passwords, keys and tokens left where others could find them.", "help-exposures"],
+    startup: ["Browser extensions and what starts by itself when you log in. Turn off what you don't need; Undo turns it back on.", "help-startup"],
+    disk: ["Developer caches and old project files that rebuild themselves when needed.", "help-disk"],
     changes: ["Upgrades and removals you approved, with Undo where possible.", "help-changes"],
     log: ["Every scan, change and opened setting, in a log that shows if anyone edited it.", "help-changes"],
   };
@@ -330,6 +388,9 @@ function render() {
 
   if (tab === "log") return renderLog();
   if (tab === "settings") { $("chips").innerHTML = ""; return renderSettings(); }
+  if (tab === "exposures") { $("chips").innerHTML = ""; return renderExposures(); }
+  if (tab === "startup") { $("chips").innerHTML = ""; return renderStartup(); }
+  if (tab === "disk") { $("chips").innerHTML = ""; return renderDisk(); }
   if (tab === "changes") return renderChanges();
   renderTable();
 }
@@ -379,18 +440,19 @@ function actionCell(x, fix, note) {
   const a = x.action, label = fix === "open" ? "Open" : "Upgrade";
   const buttons = (fixLabel) => {
     const b = (fix ? `<button data-do="propose" data-fix="upgrade" data-id="${x.id}">${fixLabel}</button>` : "")
-            + (x.can_uninstall ? `<button class="danger" data-do="propose" data-fix="uninstall" data-id="${x.id}">Uninstall</button>` : "");
+            + (x.can_uninstall ? `<button class="danger" data-do="propose" data-fix="uninstall" data-id="${x.id}">${esc((x.meta && x.meta.remove_label) || "Uninstall")}</button>` : "");
     return b ? `<div class="row-actions">${b}</div>` : "";
   };
   const idle = () => buttons(label) || `<span class="muted">${esc(note || "")}</span>`;
   if (!a) return idle();
   const removing = a.fix === "uninstall";
+  const verb = (a.item && a.item.meta && a.item.meta.remove_label) || "";
   const shown = esc(a.command.filter(c => c !== "-e" && !c.startsWith("on run") && !c.startsWith("tell ") && !c.startsWith("return ") && c !== "end run").join(" "));
   switch (a.status) {
     case "proposed": return `<div class="preview"><b>What will happen:</b> ${esc(a.preview)}<br><code>${shown}</code><br><span class="muted">${esc(a.undo_hint)}</span></div>
-      <div class="row-actions"><button class="${removing ? "danger" : "primary"}" data-do="approve" data-id="${a.id}">${removing ? "Approve and remove" : "Approve and run"}</button><button data-do="reject" data-id="${a.id}">Cancel</button></div>`;
+      <div class="row-actions"><button class="${removing ? "danger" : "primary"}" data-do="approve" data-id="${a.id}">${removing ? (verb ? "Approve: " + esc(verb.toLowerCase()) : "Approve and remove") : "Approve and run"}</button><button data-do="reject" data-id="${a.id}">Cancel</button></div>`;
     case "queued": return `<span class="muted"><span class="spin"></span>Waiting its turn…</span>`;
-    case "running": return `<span class="muted"><span class="spin"></span>${removing ? "Removing…" : a.fix === "open" ? "Opening…" : "Upgrading…"}</span>`;
+    case "running": return `<span class="muted"><span class="spin"></span>${removing ? (verb ? "Working…" : "Removing…") : a.fix === "open" ? "Opening…" : "Upgrading…"}</span>`;
     case "undoing": return `<span class="muted"><span class="spin"></span>Undoing…</span>`;
     case "done": return `<span class="ok">${esc(a.result)}</span>${a.undo_command ? `<div class="row-actions"><button data-do="undo" data-id="${a.id}">Undo</button></div>` : ""}`;
     case "failed": case "undo_failed": return `<span class="bad">${esc(a.result)}</span>${a.output ? `<details><summary class="sys">Output</summary><pre>${esc(a.output)}</pre></details>` : ""}
@@ -410,28 +472,93 @@ function row(f) {
 
 const STATUS = {fail: "To fix", warn: "Review", pass: "OK", unknown: "Couldn't check", ignored: "Ignored"};
 
+const bytes = (n) => { const u = ["bytes", "KB", "MB", "GB", "TB"]; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return i < 2 ? `${Math.round(n)} ${u[i]}` : `${n.toFixed(1)} ${u[i]}`; };
+const OPENER = {settings: "Open settings", packages: "Show folder", secrets: "Show in folder", extensions: "Open extensions page"};
+
+function checkRows(list, firstCol) {
+  return list.map(c => `<tr><td><span class="st ${esc(c.status)}">${esc(STATUS[c.status] || c.status)}</span>${c.status === "fail" ? `<div class="sys ${esc(c.severity)}">${esc(c.severity)} priority</div>` : ""}</td>
+      <td><b>${esc(c.title)}</b><div class="muted">${esc(c.why)}</div>${c.audits.length ? `<div class="audits">Asked about in ${esc(c.audits.join(", "))}</div>` : ""}</td>
+      <td>${esc(c.found)}</td>
+      <td>${["pass", "ignored"].includes(c.status) ? (c.area === "extensions" && (c.open || c.open_argv) ? `<button data-set="open" data-id="${esc(c.id)}">${OPENER.extensions}</button>` : `<span class="muted">Nothing to do</span>`) : `<div>${esc(c.how)}</div>
+        <div class="row-actions">${c.open || c.open_argv ? `<button data-set="open" data-id="${esc(c.id)}">${OPENER[c.area] || "Open"}</button>` : ""}
+        ${c.terminal ? `<button class="primary" data-set="terminal" data-id="${esc(c.id)}" title="${esc(c.terminal)}">Fix in Terminal</button>` : ""}</div>`}</td></tr>`).join("");
+}
+function checkTable(list, firstCol) {
+  return `<table><thead><tr><th>Status</th><th>${esc(firstCol)}</th><th>What we found</th><th>Fix</th></tr></thead><tbody>${checkRows(list)}</tbody></table>`;
+}
+function bindChecks(list) {
+  document.querySelectorAll("[data-set]").forEach(el => el.onclick = async () => {
+    const c = list.find(x => x.id === el.dataset.id);
+    if (el.dataset.set === "terminal" && !confirm(`Open a terminal with this command typed in?\n\n${c.terminal}\n\nIt runs when the terminal opens and asks for your password there if it needs one. Scan now afterwards to check.`)) return;
+    try {
+      await api(`/api/settings/${encodeURIComponent(c.id)}/${el.dataset.set}`, {});
+      toast(el.dataset.set === "terminal" ? "Terminal is open. Type your password there if asked, then Scan now."
+        : c.area === "settings" ? "Settings opened. Change it there, then Scan now." : "Opened. Scan now after you change anything.");
+    } catch (e) { toast(e.message); }
+  });
+}
+const section = (title, note) => `<h2 class="section">${esc(title)}</h2>${note ? `<div class="intro">${note}</div>` : ""}`;
+
+function renderExposures() {
+  if (!state.last_scan) { $("view").innerHTML = `<div class="card empty">${state.scanning ? "Looking through your projects…" : "Press Scan now."}</div>`; return; }
+  const sw = state.sweep || {}, all = state.exposures || [];
+  const bad = all.filter(c => c.area === "packages"), secrets = all.filter(c => c.area === "secrets");
+  const where = (sw.roots || []).join(", ") || "your home folder";
+  const checked = sw.packages_checked ? `Checked ${sw.packages || 0} packages in ${sw.projects || 0} projects and virtual environments under ${esc(where)}${sw.private_skipped ? `, leaving out ${sw.private_skipped} from private registries, folders or git` : ""}.`
+    : sw.packages !== undefined ? `Found ${sw.packages} packages, but OSV.dev couldn't be reached to check them.` : "Not checked.";
+  const partial = sw.complete === false ? " The folder search stopped early (time limit), so some projects may be missing." : "";
+  let html = section("Malicious packages", esc(checked + partial) + ` <a href="#" data-help="help-exposures">How this works</a>`);
+  html += bad.length ? checkTable(bad, "Package") : `<div class="card"><span class="ok">None of them are known to be malicious.</span></div>`;
+  html += section("Secrets", esc(`Looked at ${sw.env_files ?? 0} .env files, cloud and package-manager config files, your command history and SSH keys. Secret values are never shown, saved or sent anywhere.`));
+  html += secrets.length ? checkTable(secrets, "File") : `<div class="card"><span class="ok">No exposed secrets found.</span></div>`;
+  $("view").innerHTML = html;
+  bindChecks(all); bindHelpLinks();
+}
+
+function extrasTable(list, cols, cells) {
+  return `<table><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${list.map(i => `<tr>${cells(i)}<td>${actionCell(i, null, i.uninstall_note)}</td></tr>`).join("")}</tbody></table>`;
+}
+const tilde = (p) => String(p || "").replace(/^(\/Users\/|\/home\/)[^\/]+/, "~").replace(/^[A-Za-z]:\\Users\\[^\\]+/, "~");
+const FLAG = {missing: "Left behind: the program it starts is gone", unsigned: "Not signed by a known developer"};
+
+function renderStartup() {
+  if (!state.last_scan) { $("view").innerHTML = `<div class="card empty">${state.scanning ? "Looking at extensions and startup items…" : "Press Scan now."}</div>`; return; }
+  const all = (state.exposures || []).filter(c => c.area === "extensions");
+  const blocked = all.filter(c => c.id.endsWith(":blocked")), ext = all.filter(c => !c.id.endsWith(":blocked"));
+  const items = (state.extras || []).filter(i => i.source === "startup");
+  let html = section("Browser extensions", `Chrome, Edge, Brave, Chromium, Vivaldi, Arc and Firefox, read from the browsers' own files. <a href="#" data-help="help-startup">How this works</a>`);
+  if (blocked.length) html += `<div class="card"><b>Couldn't read extensions for ${esc(blocked.map(c => c.title.replace(/ extensions$/, "")).join(", "))}</b>
+      <div class="muted">${esc(blocked[0].how)}</div>
+      <div class="row-actions">${blocked.map(c => `<button data-set="open" data-id="${esc(c.id)}">Open ${esc(c.title.replace(/ extensions$/, ""))}'s extensions page</button>`).join("")}</div></div>`;
+  html += ext.length ? checkTable(ext, "Extension") : blocked.length ? "" : `<div class="card"><span class="muted">No browser extensions found.</span></div>`;
+  html += section("Starts at login", "Programs that start by themselves when you log in, apart from the system's own.");
+  html += items.length ? extrasTable(items, ["Name", "From", "Starts", "Turn off"], i => `<td><b>${esc(i.name)}</b>${i.meta.flag ? `<div class="sys medium">${esc(FLAG[i.meta.flag] || i.meta.flag)}</div>` : ""}</td>
+      <td class="sys">${esc(i.managed_by || "Unknown")}<br>${esc({user: "Just you", all: "Every user", system: "Whole computer", machine: "Every user"}[i.meta.scope] || "")}</td>
+      <td class="sys"><code>${esc(tilde(i.meta.program || i.meta.label))}</code></td>`) : `<div class="card"><span class="muted">Nothing extra starts at login.</span></div>`;
+  $("view").innerHTML = html;
+  bindChecks(all); bindActs(); bindHelpLinks();
+}
+
+function renderDisk() {
+  if (!state.last_scan) { $("view").innerHTML = `<div class="card empty">${state.scanning ? "Measuring caches…" : "Press Scan now."}</div>`; return; }
+  const sw = state.sweep || {}, items = (state.extras || []).filter(i => i.source === "disk"), s = state.summary;
+  const free = sw.disk_total ? ` ${bytes(sw.disk_free)} free of ${bytes(sw.disk_total)} on this disk.` : "";
+  let html = `<div class="card"><b>About ${bytes(s.disk_bytes || 0)} you can free</b><span class="muted">.${esc(free)} Caches are cleaned with each tool's own command; folders go to the Trash, so Undo can put them back until you empty it. <a href="#" data-help="help-disk">How this works</a></span></div>`;
+  html += items.length ? extrasTable(items, ["What", "Size", "Why it's safe", "Free it"], i => `<td><b>${esc(i.name)}</b><div class="sys">${esc(i.kind === "cache" ? "Cache" : i.kind === "node_modules" ? "Old project files" : "Build files")}</div></td>
+      <td class="ver">${esc(i.installed)}</td><td class="muted">${esc(i.meta.what || "")}</td>`) : `<div class="card"><span class="muted">No caches or old project folders over 100 MB.</span></div>`;
+  $("view").innerHTML = html;
+  bindActs(); bindHelpLinks();
+}
+function bindHelpLinks() { document.querySelectorAll("[data-help]").forEach(a => a.onclick = (e) => { e.preventDefault(); help(a.dataset.help); }); }
+
 function renderSettings() {
   if (!state.last_scan) { $("view").innerHTML = `<div class="card empty">${state.scanning ? "Checking security settings…" : "Press Scan now."}</div>`; return; }
   const list = state.settings || [], s = state.summary;
   if (!list.length) { $("view").innerHTML = `<div class="card empty">No security settings were checked${state.errors["security settings"] ? ": " + esc(state.errors["security settings"]) : "."}</div>`; return; }
   const head = `<div class="card"><b>${s.settings_ok} of ${s.settings_checked} settings are OK</b>
     <span class="muted">· ${s.settings_to_fix} to fix · ${s.settings_to_review} to review. Screen lock limit: ${esc(state.settings_options.lock_minutes)} minutes.</span></div>`;
-  $("view").innerHTML = head + `<table><thead><tr><th>Status</th><th>Setting</th><th>What we found</th><th>Fix</th></tr></thead><tbody>
-    ${list.map(c => `<tr><td><span class="st ${esc(c.status)}">${esc(STATUS[c.status] || c.status)}</span>${c.status === "fail" ? `<div class="sys ${esc(c.severity)}">${esc(c.severity)} priority</div>` : ""}</td>
-      <td><b>${esc(c.title)}</b><div class="muted">${esc(c.why)}</div>${c.audits.length ? `<div class="audits">Asked about in ${esc(c.audits.join(", "))}</div>` : ""}</td>
-      <td>${esc(c.found)}</td>
-      <td>${["pass", "ignored"].includes(c.status) ? `<span class="muted">Nothing to do</span>` : `<div>${esc(c.how)}</div>
-        <div class="row-actions">${c.open ? `<button data-set="open" data-id="${esc(c.id)}">Open settings</button>` : ""}
-        ${c.terminal ? `<button class="primary" data-set="terminal" data-id="${esc(c.id)}" title="${esc(c.terminal)}">Fix in Terminal</button>` : ""}</div>`}</td></tr>`).join("")}
-    </tbody></table>`;
-  document.querySelectorAll("[data-set]").forEach(el => el.onclick = async () => {
-    const c = list.find(x => x.id === el.dataset.id);
-    if (el.dataset.set === "terminal" && !confirm(`Open a terminal with this command typed in?\n\n${c.terminal}\n\nIt runs when the terminal opens and asks for your password there if it needs one. Scan now afterwards to check.`)) return;
-    try {
-      await api(`/api/settings/${encodeURIComponent(c.id)}/${el.dataset.set}`, {});
-      toast(el.dataset.set === "open" ? "Settings opened. Change it there, then Scan now." : "Terminal is open. Type your password there if asked, then Scan now.");
-    } catch (e) { toast(e.message); }
-  });
+  $("view").innerHTML = head + checkTable(list, "Setting");
+  bindChecks(list);
 }
 
 function renderChanges() {

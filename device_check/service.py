@@ -21,6 +21,7 @@ from .notify import notify
 from .posture import STATUS_ORDER, checker_for
 from .runner import Runner
 from .sources.base import Source, SourceError
+from .sweep import Sweep, sweep_for
 
 
 class Service:
@@ -28,7 +29,7 @@ class Service:
                  vuln_lookup: Callable[[list[Item]], dict[str, list[str]]] | None = None,
                  notifier: Callable[[str, str], None] | None = None,
                  advisories: Advisories | None = None, eol: EndOfLife | None = None,
-                 settings_checker: Callable[[], list[SettingCheck]] | None = None):
+                 settings_checker: Callable[[], list[SettingCheck]] | None = None, sweep: Sweep | None = None):
         self.cfg = cfg
         self.runner = runner or Runner()
         self.sources = sources if sources is not None else build_sources(cfg, self.runner)
@@ -40,6 +41,11 @@ class Service:
         self.eol = eol or EndOfLife(cfg.data_dir, enabled=cfg.eol_lookup)
         self.settings_checker = settings_checker or (
             checker_for(self.runner, cfg.lock_minutes, cfg.settings_ignore) if cfg.settings_check else None)
+        # Projects, secrets, extensions, startup items and disk space. Its startup and disk
+        # sources take part in fixes (approve, Undo) like any other source.
+        self.sweep = sweep if sweep is not None else sweep_for(cfg, self.runner)
+        for src in getattr(self.sweep, "sources", []):
+            self.by_name[src.name] = src
         self.phase = ""
         self.audit = AuditLog(cfg.data_dir / "audit.jsonl")
         self.actions = Actions(self.by_name, self.audit, self.runner, on_change=self._save)
@@ -49,6 +55,9 @@ class Service:
         self.items: list[Item] = []
         self.findings: list[Finding] = []
         self.settings: list[SettingCheck] = []
+        self.exposures: list[SettingCheck] = []   # malicious packages, secrets, browser extensions
+        self.extras: list[Item] = []              # startup items and disk space
+        self.sweep_stats: dict = {}
         self.errors: dict[str, str] = {}
         self.last_scan: str | None = None
         self._load()
@@ -62,6 +71,9 @@ class Service:
             self.items = [Item(**i) for i in raw.get("items", [])]
             self.findings = [Finding(**f) for f in raw.get("findings", [])]
             self.settings = [SettingCheck(**c) for c in raw.get("settings", [])]
+            self.exposures = [SettingCheck(**c) for c in raw.get("exposures", [])]
+            self.extras = [Item(**i) for i in raw.get("extras", [])]
+            self.sweep_stats = raw.get("sweep", {})
             self.errors = raw.get("errors", {})
             self.last_scan = raw.get("last_scan")
             self.actions.load(raw.get("actions", []))
@@ -73,6 +85,8 @@ class Service:
             data = {"items": [i.model_dump(mode="json") for i in self.items],
                     "findings": [f.model_dump(mode="json") for f in self.findings],
                     "settings": [c.model_dump(mode="json") for c in self.settings],
+                    "exposures": [c.model_dump(mode="json") for c in self.exposures],
+                    "extras": [i.model_dump(mode="json") for i in self.extras], "sweep": self.sweep_stats,
                     "errors": self.errors, "last_scan": self.last_scan, "actions": self.actions.dump()}
             tmp = self.state_path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data))
@@ -101,8 +115,9 @@ class Service:
             self.scanning = True
         try:
             # Security settings are quick and independent of the software scan: run them alongside.
-            pool = ThreadPoolExecutor(max_workers=1)
+            pool = ThreadPoolExecutor(max_workers=2)
             settings_job = pool.submit(self.settings_checker) if self.settings_checker else None
+            sweep_job = pool.submit(self.sweep.run) if self.sweep is not None else None
             pool.shutdown(wait=False)
             items, errors = collect_all(self.sources)
             settings: list[SettingCheck] = []
@@ -111,6 +126,14 @@ class Service:
                     settings = settings_job.result()
                 except Exception as e:
                     errors["security settings"] = f"couldn't check ({e})"
+            exposures, extras, stats = self.exposures, self.extras, self.sweep_stats
+            if sweep_job:
+                try:
+                    swept = sweep_job.result()
+                    exposures, extras, stats = swept.checks, swept.extras, swept.stats
+                    errors.update(swept.errors)
+                except Exception as e:
+                    errors["projects and secrets"] = f"couldn't check ({type(e).__name__}: {e})"
             found: dict[str, list[str]] = {}
             if self.cfg.vuln_lookup:
                 try:
@@ -122,11 +145,13 @@ class Service:
                 unsupported = self.eol.check(items)
             except Exception as e:
                 errors["end of support"] = f"endoflife.date unavailable ({type(e).__name__})"
-            previous = {f.id for f in self.findings} | {"setting:" + c.id for c in self.settings if c.status == "fail"}
+            previous = {f.id for f in self.findings} | {"setting:" + c.id for c in self.settings if c.status == "fail"} \
+                | {"setting:" + c.id for c in self.exposures if c.status == "fail"}
             findings = findings_for(items, found, self.by_name, self.cfg.protected, unsupported=unsupported)
             # Show these results now; the vulnerability database is slower (rate-limited).
             with self._lock:
                 self.items, self.findings, self.errors, self.settings = items, findings, dict(errors), settings
+                self.exposures, self.extras, self.sweep_stats = exposures, extras, stats
                 self.last_scan = utcnow().isoformat()
                 self.phase = "Checking apps against the vulnerability database…"
             self._save()
@@ -148,14 +173,16 @@ class Service:
                                     exploited=exploited, unsupported=unsupported)
             with self._lock:
                 self.findings, self.errors, self.phase = findings, errors, ""
-            summary = summarize(items, findings, settings)
+            summary = summarize(items, findings, settings, exposures, extras)
             self.audit.record("scan", actor, installed=summary["installed"], need_attention=summary["need_attention"],
                               security=summary["security"], exploited=summary["exploited"], unsupported=summary["unsupported"],
                               system_updates=summary["system_updates"],
                               settings_to_fix=",".join(c.id for c in settings if c.status == "fail") or "none",
+                              malicious_packages=summary["malicious"], secrets_to_fix=summary["secrets_to_fix"],
+                              secrets_to_review=summary["secrets_to_review"],
                               failed_sources=",".join(errors) or "none")
             new = [f for f in findings if f.id not in previous] + \
-                  [c for c in settings if c.status == "fail" and "setting:" + c.id not in previous]
+                  [c for c in settings + exposures if c.status == "fail" and "setting:" + c.id not in previous]
             if self.cfg.notify and new:
                 self.notifier("Device Check", self._alert_text(summary, len(new)))
             self._save()
@@ -166,6 +193,10 @@ class Service:
     @staticmethod
     def _alert_text(s: dict, new: int) -> str:
         parts = []
+        if s.get("malicious"):
+            parts.append(f"{s['malicious']} malicious package{'s' if s['malicious'] != 1 else ''} in your projects")
+        if s.get("secrets_to_fix"):
+            parts.append(f"{s['secrets_to_fix']} exposed secret{'s' if s['secrets_to_fix'] != 1 else ''}")
         if s["system_updates"]:
             parts.append(f"{s['system_updates']} system update{'s' if s['system_updates'] != 1 else ''}")
         if s["security"]:
@@ -177,7 +208,7 @@ class Service:
 
     # ---- fixes ---------------------------------------------------------
     def _item(self, item_id: str) -> Item:
-        item = next((i for i in self.items if Finding.make_id(i.key) == item_id), None)
+        item = next((i for i in self.items + self.extras if Finding.make_id(i.key) == item_id), None)
         if not item:
             raise ActionError("That item is gone. Run a scan again.")
         return item
@@ -270,7 +301,7 @@ class Service:
 
     # ---- security settings ---------------------------------------------
     def _setting(self, check_id: str) -> SettingCheck:
-        c = next((c for c in self.settings if c.id == check_id), None)
+        c = next((c for c in self.settings + self.exposures if c.id == check_id), None)
         if not c:
             raise ActionError("That setting isn't in the last scan. Run a scan again.")
         return c
@@ -278,10 +309,11 @@ class Service:
     def open_setting(self, check_id: str, actor: str) -> SettingCheck:
         """Open the settings page for one check. Opening changes nothing by itself."""
         c = self._setting(check_id)
-        if not c.open:
+        if not c.open and not c.open_argv:
             raise ActionError("There's no settings page to open for this one. " + c.how)
-        ok = self.runner.spawn(platforms.open_argv(c.open))
-        self.audit.record("opened_setting", actor, setting=c.id, target=c.open)
+        argv = c.open_argv or platforms.open_argv(c.open or "")
+        ok = self.runner.spawn(argv)
+        self.audit.record("opened_setting", actor, setting=c.id, target=c.open or " ".join(argv))
         if not ok:
             raise ActionError("Couldn't open the settings page. " + c.how)
         return c
@@ -299,8 +331,8 @@ class Service:
 
     # ---- view ----------------------------------------------------------
     def snapshot(self) -> dict:
-        summary = summarize(self.items, self.findings, self.settings)
-        checks = {Finding.make_id(i.key): self.uninstall_check(i) for i in self.items}
+        summary = summarize(self.items, self.findings, self.settings, self.exposures, self.extras)
+        checks = {Finding.make_id(i.key): self.uninstall_check(i) for i in self.items + self.extras}
         unused_ids = {Finding.make_id(i.key) for i in unused(self.items)}
 
         def action_of(item_id: str):
@@ -328,12 +360,20 @@ class Service:
             "busy": self.actions.busy(),
             "last_scan": self.last_scan,
             "summary": summary,
-            "brief": brief(self.findings, summary, self.items, self.settings) if self.last_scan else None,
+            "brief": brief(self.findings, summary, self.items, self.settings, self.exposures, self.extras)
+            if self.last_scan else None,
             "errors": self.errors,
             "sources": [{"name": s.name, "label": SOURCE_LABEL.get(s.name, s.label)} for s in self.sources],
             "findings": findings,
             "settings": [c.model_dump(mode="json") for c in sorted(
                 self.settings, key=lambda c: (STATUS_ORDER.get(c.status, 9), SEVERITY_ORDER[c.severity.value], c.title))],
+            "exposures": [c.model_dump(mode="json") for c in sorted(
+                self.exposures, key=lambda c: (STATUS_ORDER.get(c.status, 9), SEVERITY_ORDER[c.severity.value],
+                                               c.title.lower()))],
+            "extras": [i.model_dump(mode="json") | {
+                "id": (eid := Finding.make_id(i.key)), "action": action_of(eid), "can_uninstall": checks[eid][0],
+                "uninstall_note": checks[eid][1]} for i in self.extras],
+            "sweep": self.sweep_stats,
             "settings_options": {"enabled": self.settings_checker is not None, "lock_minutes": self.cfg.lock_minutes,
                                  "ignored": sorted(self.cfg.settings_ignore)},
             "items": items,

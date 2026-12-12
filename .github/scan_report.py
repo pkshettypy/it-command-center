@@ -35,6 +35,23 @@ settings = state.get("settings", [])
 if settings:
     print("::notice title=Security settings::" + clean("; ".join(f"{c['title']}: {c['status']} ({c['found']})" for c in settings)))
 
+exposures, extras, sweep = state.get("exposures", []), state.get("extras", []), state.get("sweep", {})
+if sweep:
+    counts = Counter(c["area"] + ":" + c["status"] for c in exposures)
+    print("::notice title=Projects and secrets::" + clean(
+        f"{sweep.get('folders', 0)} folders searched, {sweep.get('packages', 0)} packages in {sweep.get('projects', 0)} "
+        f"projects; malicious {counts['packages:fail']}, secrets to fix {counts['secrets:fail']}, "
+        f"secrets to review {counts['secrets:warn']}"))
+ext = [c for c in exposures if c["area"] == "extensions"]
+if ext:
+    print("::notice title=Browser extensions::" + clean("; ".join(f"{c['title']}: {c['status']}" for c in ext[:15])))
+for source, title in (("startup", "Starts at login"), ("disk", "Space you can free")):
+    rows = [i for i in extras if i["source"] == source]
+    if rows:
+        print(f"::notice title={title}::" + clean("; ".join(
+            f"{i['name']} ({i['installed'] if source == 'disk' else i.get('managed_by') or 'unknown'}"
+            f"{', ' + i['note'] if i.get('note') else ''})" for i in rows[:15])))
+
 for source, error in sorted(errors.items()):
     print(f"::warning title=Skipped {source}::{clean(error)}")
 

@@ -1,6 +1,6 @@
 # Device Check
 
-Device Check scans your computer (**macOS, Windows or Ubuntu**) for software that's out of date, has a known security issue, or no longer gets security fixes, and for security settings that are off, such as disk encryption, the firewall or the screen lock. It flags anything attackers are exploiting right now, suggests what to fix first, and upgrades or uninstalls things only after you approve. There's nothing to set up: open it and the scan starts.
+Device Check scans your computer (**macOS, Windows or Ubuntu**) for software that's out of date, has a known security issue, or no longer gets security fixes, for security settings that are off, such as disk encryption, the firewall or the screen lock, and for malicious packages and exposed secrets in your projects. It also lists browser extensions and startup items worth a look, and disk space you can safely get back. It flags anything attackers are exploiting right now, suggests what to fix first, and upgrades or uninstalls things only after you approve. There's nothing to set up: open it and the scan starts.
 
 ![Device Check dashboard: summary tiles, a suggested order of fixes, and the Security settings tab showing 9 of 10 settings OK and the administrator account marked for review](docs/dashboard.png)
 
@@ -61,6 +61,34 @@ Device Check also checks the settings that security audits such as Cyber Essenti
 
 Each setting is **To fix**, **Review** (fine if you meant it, such as SSH you use), **OK**, or **Couldn't check**. Settings that don't apply, like the screen lock on a computer without a desktop, are left out. **Open settings** opens the right settings page. **Fix in Terminal** shows the command, then opens a terminal that runs it, where you type your password if it asks. The screen should lock within 15 minutes; change that with `DEVICE_CHECK_LOCK_MINUTES`, and mark settings you've decided to leave as they are with `DEVICE_CHECK_SETTINGS_IGNORE`, so they show as **Ignored** and don't count.
 
+## Malicious packages and secrets
+
+**Malicious packages.** Device Check looks through your home folder for projects and checks every npm and PyPI package in them against [OSV.dev's list of malicious packages](https://osv.dev): packages published on purpose to steal passwords, tokens and crypto wallets, usually through typosquatting or a hijacked maintainer account. It reads npm, Yarn and pnpm lock files, Poetry, uv and Pipenv lock files, and Python virtual environments. Packages from private registries, local folders and git are left out and never sent anywhere. If one turns up, it's marked **critical** and comes first: remove it, then change the passwords and keys used on that computer.
+
+**Secrets.** Device Check also looks for passwords, keys and tokens left where others could find them:
+
+| Where | Marked | Why |
+|---|---|---|
+| A `.env` file committed to git | To fix | Everyone with a copy of the repository has the keys |
+| A `.env` file with a token that git isn't told to ignore | Review | The next `git add .` publishes it |
+| Shell history (zsh, bash, fish, PowerShell) | To fix | A token typed into a command stays there, and malware looks there first |
+| `~/.aws/credentials`, `.npmrc`, `.pypirc`, `.git-credentials`, `.netrc`, Docker and GitHub CLI config | Review | Normal, but any program you run can read them; a keychain or short-lived login is safer |
+| SSH keys with no passphrase | Review | **Fix in Terminal** runs `ssh-keygen -p` to add one |
+
+Only well-known token formats are matched (AWS, GitHub, GitLab, Slack, Stripe, OpenAI, Anthropic, Google, npm, PyPI, SendGrid and private keys), so ordinary text isn't flagged. **Secret values are never shown, saved or sent**: results name the kind of secret and its last 4 characters, so you can tell which one it is.
+
+The folder search skips hidden folders, `Library`, cloud-sync folders and the inside of `node_modules`, and stops after about 25 seconds. Point it at your project folders with `DEVICE_CHECK_PROJECT_DIRS` if it doesn't reach them.
+
+## Browser extensions and startup items
+
+**Browser extensions** in Chrome, Edge, Brave, Chromium, Vivaldi, Arc and Firefox, read from the browsers' own files. An extension is marked **To fix** when it came from outside the browser's store and can read every website or has powerful permissions (cookies, web traffic, other programs), and **Review** when it can read and change everything on every website. Extensions your organisation installed are listed but not flagged. **Open extensions page** opens the browser's page for it.
+
+**Starts at login** lists what starts by itself, apart from the system's own: Launch Agents and Daemons on macOS, Run keys and Startup folders on Windows, and autostart entries on Ubuntu. Entries whose program is gone, or that aren't signed by a known developer, are flagged.
+
+## Disk space
+
+Caches from Homebrew, npm, pip, Yarn, pnpm and Go, Docker's build cache, Xcode's DerivedData, and `node_modules` in projects nothing has changed in for 90 days, when they're over 100 MB. They all rebuild themselves when needed.
+
 ## What you probably don't need
 
 Device Check lists Mac apps you haven't opened in three months, and packages that were installed for something else and that nothing uses any more.
@@ -78,6 +106,10 @@ Every change shows the exact command first and runs only after you approve it. W
 | Snap | `snap refresh` | `snap remove` | `snap revert`, or reinstall |
 | Homebrew | `brew upgrade` | `brew uninstall` | Reinstalls a removed package |
 | pip and npm | Installs the new version | Uninstalls | Puts back the previous version |
+| Startup items | — | **Turn off**: `launchctl disable` (macOS), Task Manager's switch (Windows), a `Hidden=true` override (Ubuntu), `brew services stop` for Homebrew services | Turns it back on |
+| Leftover startup files (macOS) | — | **Move to Trash** | Puts it back |
+| Developer caches | — | **Clean up** with each tool's own command, e.g. `npm cache clean --force` | Not needed: they refill |
+| Old `node_modules`, DerivedData | — | **Move to Trash** (Recycle Bin on Windows) | Puts it back from the Trash (on Windows, restore it from the Recycle Bin) |
 
 It won't offer to remove anything the system or other software depends on: built-in apps like Safari, Windows runtimes such as Visual C++ and .NET, core Ubuntu packages, pip and npm themselves, or any package another one needs. On Ubuntu it checks with apt first that nothing else would be removed along with it.
 
@@ -89,7 +121,7 @@ It won't offer to remove anything the system or other software depends on: built
 - One change at a time. Right before each change it checks the installed version again, and does nothing if it changed since the scan.
 - Every scan and change is recorded in an activity log that shows if anyone has edited it.
 - The dashboard only runs on your own computer (127.0.0.1), and other websites can't send it commands.
-- **What leaves your computer:** names and versions of installed packages and of the checked apps go to OSV.dev and the National Vulnerability Database, and product names such as "python" go to endoflife.date. CISA's exploited list and, on macOS, the public Homebrew app catalog are downloaded. Nothing else: security settings are checked on your computer and never sent anywhere. There's no tracking or analytics.
+- **What leaves your computer:** names and versions of installed packages and of the checked apps go to OSV.dev and the National Vulnerability Database, and product names such as "python" go to endoflife.date. Names and versions of public npm and PyPI packages in your projects go to OSV.dev to check for malicious ones (not project names or paths, and answers are cached for 12 hours). CISA's exploited list and, on macOS, the public Homebrew app catalog are downloaded. Nothing else: security settings, secrets, browser extensions and startup items are checked on your computer and never sent anywhere, and secret values aren't saved. There's no tracking or analytics.
 
 ## Options
 
@@ -112,19 +144,29 @@ All optional, set as environment variables:
 | `DEVICE_CHECK_SETTINGS_CHECK` | `1` | Check security settings |
 | `DEVICE_CHECK_LOCK_MINUTES` | `15` | The longest the screen may stay unlocked without use |
 | `DEVICE_CHECK_SETTINGS_IGNORE` | empty | Settings to mark as ignored, so they don't count, comma-separated: `disk_encryption`, `firewall`, `auto_updates`, `screen_lock`, `malware_protection`, `system_protection`, `secure_boot`, `auto_login`, `guest_account`, `admin_account`, `remote_access` |
+| `DEVICE_CHECK_PROJECT_DIRS` | your home folder | Where to look for projects, `.env` files and old `node_modules`. Separate folders with `:` (`;` on Windows) |
+| `DEVICE_CHECK_PROJECTS` | `1` | Check projects for malicious packages |
+| `DEVICE_CHECK_SECRETS` | `1` | Look for exposed secrets |
+| `DEVICE_CHECK_EXTENSIONS` | `1` | Check browser extensions |
+| `DEVICE_CHECK_STARTUP` | `1` | List startup items |
+| `DEVICE_CHECK_DISK` | `1` | List disk space you can free |
 | `DEVICE_CHECK_DATA_DIR` | your user data folder | Where scan results and the activity log are kept |
 
 ## Known limits
 
 - Windows and Ubuntu support is new and has had less real-world use than macOS. Please [report anything that looks wrong](https://github.com/pkshettypy/it-command-center/issues).
 - On Linux, only apt-based systems (Ubuntu, Debian, Mint, Pop!_OS) are covered. Fedora, Arch and Flatpak aren't yet.
-- Only one Python is checked, the pip on your PATH. Virtual environments aren't.
+- Only one Python is checked for known vulnerabilities and updates, the pip on your PATH. Virtual environments and project lock files are checked for malicious packages only.
 - Apps and tools outside the checked list are only checked for being out of date, not for known vulnerabilities.
 - Ubuntu packages rely on Ubuntu's own security updates. Ubuntu fixes holes without changing version numbers, so checking them against the National Vulnerability Database would raise false alarms.
 - Mac app versions come from Homebrew's catalog. A few apps aren't in it.
 - winget sometimes shortens long app IDs. Those apps are listed but not changed.
 - The first time you remove a Mac app, macOS asks for permission to let Device Check use Finder.
 - Security settings are read without admin rights, so a few can't always be seen: BitLocker on some Windows editions, and firewalls on Linux other than ufw and firewalld. Those show as **Couldn't check**.
+- On macOS, reading browser extensions needs Full Disk Access for the app you run Device Check from (Terminal, iTerm, VS Code); without it they show as **Couldn't check**. The project search may also make macOS ask about Desktop, Documents or Downloads.
+- Browser extensions are judged on where they came from and what they can do. Device Check doesn't check whether a store has since removed one.
+- Startup items on Linux cover XDG autostart (GNOME, KDE and most desktops), not systemd user services.
+- On Windows, folders go to the Recycle Bin and there's no Undo button: restore them from the Recycle Bin.
 - On Linux, the screen lock is checked for GNOME only, and admin rights are seen through the sudo and admin groups. Rights given to one account in a sudoers file need admin rights to read, so they aren't seen.
 
 ## Using it at work?

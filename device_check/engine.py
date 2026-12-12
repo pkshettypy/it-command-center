@@ -8,7 +8,8 @@ from .sources.base import Source, SourceError
 from .versions import change_kind
 
 SOURCE_LABEL = {"macos": "macOS", "apps": "Apps", "homebrew": "Homebrew", "pip": "Python", "npm": "Node.js",
-                "windows_update": "Windows Update", "winget": "Windows apps", "apt": "Ubuntu (apt)", "snap": "Snap"}
+                "windows_update": "Windows Update", "winget": "Windows apps", "apt": "Ubuntu (apt)", "snap": "Snap",
+                "startup": "Startup", "disk": "Disk space"}
 SYSTEM_SOURCES = {"macos", "windows_update"}
 SYSTEM_WHY = {"macos": "Apple system updates often fix security holes that are already being used by attackers.",
               "windows_update": "Windows security updates often fix holes that are already being used by attackers."}
@@ -147,7 +148,9 @@ def low_risk(f: Finding) -> bool:
     return f.fix == "upgrade" and f.batchable and (f.change in ("patch", "minor") or f.security)
 
 
-def summarize(items: list[Item], findings: list[Finding], settings: list[SettingCheck] | None = None) -> dict:
+def summarize(items: list[Item], findings: list[Finding], settings: list[SettingCheck] | None = None,
+              exposures: list[SettingCheck] | None = None, extras: list[Item] | None = None) -> dict:
+    exposures, extras = exposures or [], extras or []
     per_source: dict[str, dict] = {}
     for it in items:
         s = per_source.setdefault(it.source, {"installed": 0, "outdated": 0})
@@ -168,6 +171,15 @@ def summarize(items: list[Item], findings: list[Finding], settings: list[Setting
         "settings_to_review": sum(1 for c in settings or [] if c.status == "warn"),
         "settings_ok": sum(1 for c in settings or [] if c.status == "pass"),
         "settings_checked": len(settings or []),
+        "malicious": sum(1 for c in exposures if c.area == "packages" and c.status == "fail"),
+        "secrets_to_fix": sum(1 for c in exposures if c.area == "secrets" and c.status == "fail"),
+        "secrets_to_review": sum(1 for c in exposures if c.area == "secrets" and c.status == "warn"),
+        "extensions_to_fix": sum(1 for c in exposures if c.area == "extensions" and c.status == "fail"),
+        "extensions_to_review": sum(1 for c in exposures if c.area == "extensions" and c.status == "warn"),
+        "extensions": sum(1 for c in exposures if c.area == "extensions" and c.status != "unknown"),
+        "startup": sum(1 for i in extras if i.source == "startup"),
+        "startup_flagged": sum(1 for i in extras if i.source == "startup" and i.meta.get("flag")),
+        "disk_bytes": sum(int(i.meta.get("bytes", 0)) for i in extras if i.source == "disk"),
         "per_source": per_source,
     }
 
@@ -181,8 +193,25 @@ def _plural(n: int, word: str) -> str:
 
 
 def brief(findings: list[Finding], summary: dict, items: list[Item] | None = None,
-          settings: list[SettingCheck] | None = None) -> dict:
+          settings: list[SettingCheck] | None = None, exposures: list[SettingCheck] | None = None,
+          extras: list[Item] | None = None) -> dict:
     steps = []
+    exposures, extras = exposures or [], extras or []
+    bad = [c for c in exposures if c.area == "packages" and c.status == "fail"]
+    if bad:
+        steps.append({"step": f"Remove {_plural(len(bad), 'malicious package')} today, then change your passwords "
+                              "and tokens",
+                      "why": "Known malware in your projects: " + ", ".join(c.title for c in bad[:4])
+                             + ". See the Secrets & packages tab."})
+    leaked = [c for c in exposures if c.area == "secrets" and c.status == "fail"]
+    if leaked:
+        steps.append({"step": f"Change {_plural(len(leaked), 'exposed secret')}",
+                      "why": "Committed to git or saved in command history: " + ", ".join(c.title for c in leaked[:3])
+                             + ". See the Secrets & packages tab."})
+    sideloaded = [c for c in exposures if c.area == "extensions" and c.status == "fail"]
+    if sideloaded:
+        steps.append({"step": f"Check {_plural(len(sideloaded), 'browser extension')} from outside the store",
+                      "why": ", ".join(c.title for c in sideloaded[:4]) + ". See the Extensions & startup tab."})
     hot = [f for f in findings if f.exploited]
     if hot:
         steps.append({"step": f"Fix {_plural(len(hot), 'actively exploited issue')} today",
@@ -225,6 +254,18 @@ def brief(findings: list[Finding], summary: dict, items: list[Item] | None = Non
     apps = [f for f in findings if f.source == "apps"]
     if apps:
         steps.append({"step": f"Open {_plural(len(apps), 'app')} so they update themselves", "why": _names(apps)})
+    review = [c for c in exposures if c.area == "secrets" and c.status == "warn"]
+    if review:
+        steps.append({"step": f"Protect {_plural(len(review), 'stored secret')}",
+                      "why": "Plain-text keys and SSH keys without a passphrase. See the Secrets & packages tab."})
+    flagged = [i for i in extras if i.source == "startup" and i.meta.get("flag")]
+    if flagged:
+        steps.append({"step": f"Review {_plural(len(flagged), 'startup item')}",
+                      "why": "Left behind or not signed by a known developer: " + _names(flagged, 4)})
+    space = sum(int(i.meta.get("bytes", 0)) for i in extras if i.source == "disk")
+    if space >= 1024 ** 3:
+        steps.append({"step": f"Free up {space / 1024 ** 3:.1f} GB of developer caches and old project files",
+                      "why": "They rebuild themselves when needed. See the Disk space tab."})
     idle = unused(items or [])
     idle_apps = [i for i in idle if i.source == "apps"]
     orphans = [i for i in idle if i.source in ("homebrew", "apt")]

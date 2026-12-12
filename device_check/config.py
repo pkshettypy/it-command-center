@@ -70,6 +70,12 @@ class Config:
     settings_check: bool = True   # security settings: encryption, firewall, screen lock and more
     lock_minutes: int = 15        # the screen should lock within this many minutes without use
     settings_ignore: set[str] = field(default_factory=set)   # setting ids not to report, e.g. remote_access
+    package_check: bool = True    # malicious packages in projects and virtual environments (asks OSV.dev)
+    secret_check: bool = True     # secrets in .env files, config files, shell history; SSH keys (local only)
+    extension_check: bool = True  # browser extensions (local only)
+    startup_check: bool = True    # what starts at login
+    disk_check: bool = True       # developer caches and old node_modules
+    project_dirs: list[Path] = field(default_factory=list)   # where to look for projects; empty: home folder
 
 
 def load_config() -> Config:
@@ -92,7 +98,18 @@ def load_config() -> Config:
         settings_check=_flag("DEVICE_CHECK_SETTINGS_CHECK", True),
         lock_minutes=int(_env("DEVICE_CHECK_LOCK_MINUTES", "15")),
         settings_ignore={n.strip().lower() for n in _env("DEVICE_CHECK_SETTINGS_IGNORE").split(",") if n.strip()},
+        package_check=_flag("DEVICE_CHECK_PROJECTS", True),
+        secret_check=_flag("DEVICE_CHECK_SECRETS", True),
+        extension_check=_flag("DEVICE_CHECK_EXTENSIONS", True),
+        startup_check=_flag("DEVICE_CHECK_STARTUP", True),
+        disk_check=_flag("DEVICE_CHECK_DISK", True),
+        project_dirs=_dirs(_env("DEVICE_CHECK_PROJECT_DIRS")),
     )
+
+
+def _dirs(value: str) -> list[Path]:
+    """Folders separated like PATH: ':' on macOS and Linux, ';' on Windows."""
+    return [Path(os.path.expanduser(p.strip())) for p in value.split(os.pathsep) if p.strip()]
 
 
 def build_sources(cfg: Config, runner: Runner, kind: str | None = None) -> list[Source]:

@@ -37,6 +37,23 @@ def cmd_scan() -> None:
         for c in snap["settings"]:
             if c["status"] != "pass":
                 print(f"  [{mark.get(c['status'], c['status'])}] {c['title']}: {c['found']}")
+    sw = snap.get("sweep") or {}
+    if sw:
+        flagged = [c for c in snap["exposures"] if c["status"] in ("fail", "warn", "unknown")]
+        checked = f"{sw['packages']} packages in {sw.get('projects', 0)} projects checked" if "packages" in sw else ""
+        print(f"\nSecrets, packages and extensions: {len(flagged)} to look at" + (f" ({checked})" if checked else ""))
+        for c in flagged:
+            print(f"  [{mark.get(c['status'], c['status'])}] {c['title']}: {c['found']}")
+        startup = [i for i in snap["extras"] if i["source"] == "startup"]
+        disk = [i for i in snap["extras"] if i["source"] == "disk"]
+        if startup:
+            print(f"\nStarts at login: {len(startup)}")
+            for i in startup:
+                print(f"  {i['name']}" + (f" ({i['note']})" if i.get("note") else ""))
+        if disk:
+            print(f"\nSpace you can free:")
+            for i in disk:
+                print(f"  {i['installed']:>9}  {i['name']}")
     if b:
         print(f"\n{b['headline']}")
         for i, p in enumerate(b["priorities"], 1):
