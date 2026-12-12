@@ -156,7 +156,8 @@ class LinuxChecks(Checks):
             return self.make("admin_account", "warn", "Your account can use sudo (it's an administrator).",
                              "If your company or audit asks for it: create a separate admin account, then remove this "
                              "one from the sudo group in Settings > Users (Account Type: Standard).")
-        return self.make("admin_account", "pass", "You're signed in with a standard account.")
+        # Rights given directly in /etc/sudoers.d can't be read without admin rights, so say only what was seen.
+        return self.make("admin_account", "pass", "Your account isn't in the sudo or admin group.")
 
     def _remote(self) -> list[str]:
         if not hasattr(self, "_remote_cache"):

@@ -125,7 +125,7 @@ All optional, set as environment variables:
 - winget sometimes shortens long app IDs. Those apps are listed but not changed.
 - The first time you remove a Mac app, macOS asks for permission to let Device Check use Finder.
 - Security settings are read without admin rights, so a few can't always be seen: BitLocker on some Windows editions, and firewalls on Linux other than ufw and firewalld. Those show as **Couldn't check**.
-- On Linux, the screen lock is checked for GNOME only.
+- On Linux, the screen lock is checked for GNOME only, and admin rights are seen through the sudo and admin groups. Rights given to one account in a sudoers file need admin rights to read, so they aren't seen.
 
 ## Using it at work?
 
