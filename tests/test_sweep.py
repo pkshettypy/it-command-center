@@ -337,13 +337,19 @@ def test_windows_startup_items_use_task_managers_switch(tmp_path):
         {"scope": "machine", "kind": "run", "approved_key": "HKLM:\\X\\Run", "name": "Off", "command": "off.exe",
          "exe": "off.exe", "exists": True, "publisher": "", "approved": 3},
         {"scope": "user", "kind": "folder", "approved_key": "HKCU:\\X\\StartupFolder", "name": "Tool.lnk",
-         "command": "C:\\S\\Tool.lnk", "exe": "C:\\T\\tool.exe", "exists": True, "publisher": "", "approved": 2},
+         "command": "C:\\S\\Tool.lnk", "exe": "C:\\T\\tool.exe", "exists": True, "publisher": "NOTSIGNED", "approved": 2},
+        {"scope": "machine", "kind": "run", "approved_key": "HKLM:\\X\\Run", "name": "SecurityHealth",
+         "command": "C:\\Windows\\system32\\SecurityHealthSystray.exe", "exe": "C:\\Windows\\system32\\SecurityHealthSystray.exe",
+         "exists": True, "publisher": "Microsoft Windows", "approved": None},
+        {"scope": "user", "kind": "run", "approved_key": "HKCU:\\X\\Run", "name": "Mystery", "command": "m.exe",
+         "exe": "C:\\M\\m.exe", "exists": True, "publisher": "", "approved": None},       # signature lookup failed
     ]
     m = Machine({("powershell",): json.dumps(entries)})
     src = StartupSource(m, "windows", home=tmp_path)
     items = {i.name: i for i in src.collect()}
-    assert set(items) == {"Bob's Sync", "Tool"}
-    assert items["Tool"].meta["flag"] == "unsigned"
+    assert set(items) == {"Bob's Sync", "Tool", "Mystery"}                    # not Windows' own SecurityHealth
+    assert items["Tool"].meta["flag"] == "unsigned" and items["Tool"].managed_by == "Not signed"
+    assert items["Mystery"].meta["flag"] == "" and items["Mystery"].managed_by == ""     # unknown isn't unsigned
     cmd, undo, _, _ = src.uninstall_for(items["Bob's Sync"])
     assert "-Name 'Bob''s Sync'" in cmd[-1] and "([byte[]](3," in cmd[-1] and "([byte[]](2," in undo[-1]
     assert "Test-Path $p" in cmd[-1]                          # never recreate (and wipe) an existing key

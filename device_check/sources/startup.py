@@ -118,11 +118,14 @@ class StartupSource(Source):
     # ---- Windows -------------------------------------------------------------
     LIST = r"""
 $ErrorActionPreference = 'SilentlyContinue'
+# Started from PowerShell 7, Windows PowerShell inherits 7's module path and can't load
+# Get-AuthenticodeSignature; use the machine's own.
+$env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
 $out = @()
 $sa = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'
 function Approved($hive, $sub, $name) { try { $v = (Get-ItemProperty -Path "$hive\$sa\$sub" -Name $name -ErrorAction Stop).$name; if ($v) { [int]$v[0] } else { $null } } catch { $null } }
 function Exe($cmd) { if ($cmd -match '^\s*"([^"]+)"') { $matches[1] } elseif ($cmd -match '^\s*(\S+?\.exe)') { $matches[1] } else { ($cmd -split '\s+')[0] } }
-function Pub($p) { try { $s = Get-AuthenticodeSignature -FilePath $p -ErrorAction Stop; if ($s.SignerCertificate -and $s.Status -eq 'Valid') { $s.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' } } catch { '' } }
+function Pub($p) { try { $s = Get-AuthenticodeSignature -FilePath $p -ErrorAction Stop; if ($s.SignerCertificate -and [string]$s.Status -eq 'Valid') { $s.SignerCertificate.GetNameInfo('SimpleName', $false) } elseif ([string]$s.Status -eq 'NotSigned') { 'NOTSIGNED' } else { '' } } catch { '' } }
 $keys = @(@('HKCU:', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'Run', 'user'),
           @('HKLM:', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'Run', 'machine'),
           @('HKLM:', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run', 'Run32', 'machine'))
@@ -160,12 +163,14 @@ ConvertTo-Json -InputObject @($out) -Depth 3 -Compress
     def _windows(self) -> list[Item]:
         items = []
         for e in self._windows_entries():
-            if not self._enabled(e.get("approved")):
+            publisher = str(e.get("publisher") or "")
+            if not self._enabled(e.get("approved")) or publisher == "Microsoft Windows":   # Windows' own parts
                 continue
             name = str(e.get("name", "")).removesuffix(".lnk")
-            flag = "missing" if not e.get("exists") else ("unsigned" if not e.get("publisher") else "")
-            items.append(self._item(name, e.get("kind", "run"), e.get("publisher") or ("Not signed" if flag else ""),
-                                    flag, {"value": e.get("name"), "approved_key": e.get("approved_key"),
+            # Only "NotSigned" from Windows counts as unsigned; a lookup that failed is just unknown.
+            flag = "missing" if not e.get("exists") else ("unsigned" if publisher == "NOTSIGNED" else "")
+            shown = "Not signed" if publisher == "NOTSIGNED" else publisher
+            items.append(self._item(name, e.get("kind", "run"), shown, flag, {"value": e.get("name"), "approved_key": e.get("approved_key"),
                                            "program": e.get("exe") or e.get("command"), "scope": e.get("scope"),
                                            "command": e.get("command")}))
         return items
