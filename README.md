@@ -123,6 +123,10 @@ It won't offer to remove anything the system or other software depends on: built
 - The dashboard only runs on your own computer (127.0.0.1), and other websites can't send it commands.
 - **What leaves your computer:** names and versions of installed packages and of the checked apps go to OSV.dev and the National Vulnerability Database, and product names such as "python" go to endoflife.date. Names and versions of public npm and PyPI packages in your projects go to OSV.dev to check for malicious ones (not project names or paths, and answers are cached for 12 hours). CISA's exploited list and, on macOS, the public Homebrew app catalog are downloaded. Nothing else: security settings, secrets, browser extensions and startup items are checked on your computer and never sent anywhere, and secret values aren't saved. There's no tracking or analytics.
 
+## Data sources
+
+Device Check uses free public data: [OSV.dev](https://osv.dev) (CC BY 4.0), including the [OpenSSF Malicious Packages](https://github.com/ossf/malicious-packages) list, the [National Vulnerability Database](https://nvd.nist.gov), [CISA's Known Exploited Vulnerabilities catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), [endoflife.date](https://endoflife.date) and Homebrew's public catalog. This product uses the NVD API but is not endorsed or certified by the NVD. Device Check isn't affiliated with or endorsed by any of these, or by the makers of the software it checks.
+
 ## Options
 
 All optional, set as environment variables:
