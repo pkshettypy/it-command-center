@@ -74,6 +74,20 @@ class Finding(BaseModel):
         return hashlib.sha1(key.encode()).hexdigest()[:12]
 
 
+class SettingCheck(BaseModel):
+    """One security setting, e.g. disk encryption or the firewall, and whether it's on."""
+    id: str                        # same id on every OS, e.g. disk_encryption
+    title: str
+    status: str                    # pass | fail | warn | unknown | ignored
+    severity: Severity = Severity.medium   # how much it matters when it isn't right
+    found: str                     # what we saw, in plain words
+    why: str = ""                  # why it matters
+    how: str = ""                  # how to fix it by hand
+    open: str | None = None        # settings page to open (a URL or settings URI)
+    terminal: str | None = None    # command for a terminal; the person types any password there
+    audits: list[str] = Field(default_factory=list)   # audits that usually ask about it
+
+
 class ActionStatus(str, Enum):
     proposed = "proposed"
     queued = "queued"

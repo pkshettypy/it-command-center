@@ -31,6 +31,10 @@ for f in findings:
     if f.get("security") and f["source"] not in ("pip", "npm", "apt"):
         print(f"::notice title=Vulnerable {f['source']}::{clean(f['name'] + ' ' + f['installed'] + ': ' + ', '.join(f.get('vulns', [])[:5]))}")
 
+settings = state.get("settings", [])
+if settings:
+    print("::notice title=Security settings::" + clean("; ".join(f"{c['title']}: {c['status']} ({c['found']})" for c in settings)))
+
 for source, error in sorted(errors.items()):
     print(f"::warning title=Skipped {source}::{clean(error)}")
 

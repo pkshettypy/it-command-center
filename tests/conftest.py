@@ -18,6 +18,14 @@ def no_network(monkeypatch):
     for name in ("get", "post", "request"):
         monkeypatch.setattr(httpx, name, blocked)
 
+
+@pytest.fixture(autouse=True)
+def no_real_settings(monkeypatch):
+    """Tests never read the real computer's security settings. Tests about settings pass
+    their own checker, or build MacChecks / WindowsChecks / LinuxChecks with a fake runner."""
+    import device_check.service as service
+    monkeypatch.setattr(service, "checker_for", lambda *a, **k: (lambda: []))
+
 from device_check.runner import Result
 
 BREW_OUTDATED = {

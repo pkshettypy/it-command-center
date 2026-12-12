@@ -1,8 +1,8 @@
 # Device Check
 
-Device Check scans your computer (**macOS, Windows or Ubuntu**) for software that's out of date, has a known security issue, or no longer gets security fixes. It flags anything attackers are exploiting right now, suggests what to fix first, and upgrades or uninstalls things only after you approve. There's nothing to set up: open it and the scan starts.
+Device Check scans your computer (**macOS, Windows or Ubuntu**) for software that's out of date, has a known security issue, or no longer gets security fixes, and for security settings that are off, such as disk encryption, the firewall or the screen lock. It flags anything attackers are exploiting right now, suggests what to fix first, and upgrades or uninstalls things only after you approve. There's nothing to set up: open it and the scan starts.
 
-![Device Check dashboard: summary tiles including actively exploited and unsupported software, a suggested order of fixes, and a ranked list led by an actively exploited Node.js vulnerability](docs/dashboard.png)
+![Device Check dashboard: summary tiles, a suggested order of fixes, and the Security settings tab showing 9 of 10 settings OK and the administrator account marked for review](docs/dashboard.png)
 
 ## Install
 
@@ -13,7 +13,7 @@ pipx install device-check-app
 device-check
 ```
 
-Your browser opens the dashboard at http://127.0.0.1:8710 and the scan starts.
+Your browser opens the dashboard at http://127.0.0.1:8710 and the scan starts. **How it works** at the top of the dashboard explains every tab, button and option.
 
 - Releases are on PyPI as [device-check-app](https://pypi.org/project/device-check-app/)
 - Ubuntu: get pipx with `sudo apt install pipx`
@@ -42,7 +42,28 @@ Known vulnerabilities are also checked against [CISA's list of vulnerabilities a
 
 The apps and tools checked against the National Vulnerability Database include Chrome, Firefox, Edge, Zoom, VS Code, Docker Desktop, Git, OpenSSL, curl, 7-Zip, VLC, Notepad++, WinRAR, PuTTY, Node.js and Python. The full list is in [`device_check/advisories.py`](device_check/advisories.py). Matching other apps by name would raise false alarms, so they're only checked for being out of date.
 
-It also points out what you **probably don't need**: Mac apps you haven't opened in three months, and packages that were installed for something else and that nothing uses any more.
+## Security settings
+
+Device Check also checks the settings that security audits such as Cyber Essentials, SOC 2 and ISO 27001 ask about for every laptop. It only reads them, without admin rights, and they never leave your computer.
+
+| | macOS | Windows | Ubuntu |
+|---|---|---|---|
+| **Disk encryption** | FileVault | BitLocker or Device encryption | LUKS on the system disk |
+| **Firewall** | Application firewall | Windows Firewall, every network type | ufw or firewalld |
+| **Automatic updates** | Checking and security responses on, including settings from device management | Not paused, not turned off by policy | unattended-upgrades on |
+| **Screen lock** | Screen saver or display sleep, plus the password delay | Sleep with sign-in on wake, a secure screen saver, or the inactivity policy | GNOME screen lock and blank delay |
+| **Malware protection** | Gatekeeper and XProtect | Microsoft Defender or another antivirus, and its virus definitions | — |
+| **System protection** | System Integrity Protection | User Account Control | AppArmor |
+| **Secure Boot** | — | Yes | Yes |
+| **Automatic login, guest account** | Yes | Yes | Automatic login (GDM, LightDM) |
+| **Admin account for daily work** | Yes | Yes | Member of sudo |
+| **Remote access** | Remote Login, Screen Sharing, File Sharing | Remote Desktop | SSH, VNC, RDP, Samba |
+
+Each setting is **To fix**, **Review** (fine if you meant it, such as SSH you use), **OK**, or **Couldn't check**. Settings that don't apply, like the screen lock on a computer without a desktop, are left out. **Open settings** opens the right settings page. **Fix in Terminal** shows the command, then opens a terminal that runs it, where you type your password if it asks. The screen should lock within 15 minutes; change that with `DEVICE_CHECK_LOCK_MINUTES`, and mark settings you've decided to leave as they are with `DEVICE_CHECK_SETTINGS_IGNORE`, so they show as **Ignored** and don't count.
+
+## What you probably don't need
+
+Device Check lists Mac apps you haven't opened in three months, and packages that were installed for something else and that nothing uses any more.
 
 ## Updating and removing
 
@@ -68,9 +89,9 @@ It won't offer to remove anything the system or other software depends on: built
 - One change at a time. Right before each change it checks the installed version again, and does nothing if it changed since the scan.
 - Every scan and change is recorded in an activity log that shows if anyone has edited it.
 - The dashboard only runs on your own computer (127.0.0.1), and other websites can't send it commands.
-- **What leaves your computer:** names and versions of installed packages and of the checked apps go to OSV.dev and the National Vulnerability Database, and product names such as "python" go to endoflife.date. CISA's exploited list and, on macOS, the public Homebrew app catalog are downloaded. Nothing else. There's no tracking or analytics.
+- **What leaves your computer:** names and versions of installed packages and of the checked apps go to OSV.dev and the National Vulnerability Database, and product names such as "python" go to endoflife.date. CISA's exploited list and, on macOS, the public Homebrew app catalog are downloaded. Nothing else: security settings are checked on your computer and never sent anywhere. There's no tracking or analytics.
 
-## Settings
+## Options
 
 All optional, set as environment variables:
 
@@ -88,6 +109,9 @@ All optional, set as environment variables:
 | `DEVICE_CHECK_BREW_UPDATE` | `1` | Run `brew update` before checking |
 | `DEVICE_CHECK_PIP` | `pip3`, else `pip` | Which pip to check |
 | `DEVICE_CHECK_OPEN_BROWSER` | `1` | Open the dashboard when it starts |
+| `DEVICE_CHECK_SETTINGS_CHECK` | `1` | Check security settings |
+| `DEVICE_CHECK_LOCK_MINUTES` | `15` | The longest the screen may stay unlocked without use |
+| `DEVICE_CHECK_SETTINGS_IGNORE` | empty | Settings to mark as ignored, so they don't count, comma-separated: `disk_encryption`, `firewall`, `auto_updates`, `screen_lock`, `malware_protection`, `system_protection`, `secure_boot`, `auto_login`, `guest_account`, `admin_account`, `remote_access` |
 | `DEVICE_CHECK_DATA_DIR` | your user data folder | Where scan results and the activity log are kept |
 
 ## Known limits
@@ -100,6 +124,8 @@ All optional, set as environment variables:
 - Mac app versions come from Homebrew's catalog. A few apps aren't in it.
 - winget sometimes shortens long app IDs. Those apps are listed but not changed.
 - The first time you remove a Mac app, macOS asks for permission to let Device Check use Finder.
+- Security settings are read without admin rights, so a few can't always be seen: BitLocker on some Windows editions, and firewalls on Linux other than ufw and firewalld. Those show as **Couldn't check**.
+- On Linux, the screen lock is checked for GNOME only.
 
 ## Using it at work?
 
@@ -115,7 +141,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[test]"
 .venv/bin/python -m device_check  # run from source
 ```
 
-On Windows, use `py -m venv .venv` and `.venv\Scripts\python`. Each push runs the tests and a read-only scan on fresh Ubuntu, Windows and macOS machines with GitHub Actions. Code for each package manager lives in `device_check/sources/`.
+On Windows, use `py -m venv .venv` and `.venv\Scripts\python`. Each push runs the tests and a read-only scan on fresh Ubuntu, Windows and macOS machines with GitHub Actions. Code for each package manager lives in `device_check/sources/`, and the security settings checks for each OS in `device_check/posture/`. The help shown by **How it works** is in `device_check/static/index.html`.
 
 ## Licence
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from .models import SEVERITY_ORDER, Finding, Item, Severity
+from .models import SEVERITY_ORDER, Finding, Item, SettingCheck, Severity
 from .sources.base import Source, SourceError
 from .versions import change_kind
 
@@ -147,7 +147,7 @@ def low_risk(f: Finding) -> bool:
     return f.fix == "upgrade" and f.batchable and (f.change in ("patch", "minor") or f.security)
 
 
-def summarize(items: list[Item], findings: list[Finding]) -> dict:
+def summarize(items: list[Item], findings: list[Finding], settings: list[SettingCheck] | None = None) -> dict:
     per_source: dict[str, dict] = {}
     for it in items:
         s = per_source.setdefault(it.source, {"installed": 0, "outdated": 0})
@@ -164,6 +164,10 @@ def summarize(items: list[Item], findings: list[Finding]) -> dict:
         "major": sum(1 for f in findings if f.change == "major"),
         "low_risk": sum(1 for f in findings if low_risk(f)),
         "unused": len(unused(items)),
+        "settings_to_fix": sum(1 for c in settings or [] if c.status == "fail"),
+        "settings_to_review": sum(1 for c in settings or [] if c.status == "warn"),
+        "settings_ok": sum(1 for c in settings or [] if c.status == "pass"),
+        "settings_checked": len(settings or []),
         "per_source": per_source,
     }
 
@@ -176,7 +180,8 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'s' if n != 1 else ''}"
 
 
-def brief(findings: list[Finding], summary: dict, items: list[Item] | None = None) -> dict:
+def brief(findings: list[Finding], summary: dict, items: list[Item] | None = None,
+          settings: list[SettingCheck] | None = None) -> dict:
     steps = []
     hot = [f for f in findings if f.exploited]
     if hot:
@@ -199,6 +204,10 @@ def brief(findings: list[Finding], summary: dict, items: list[Item] | None = Non
         sec = sum(1 for f in apt if f.security)
         steps.append({"step": f"Install {_plural(len(apt), 'Ubuntu update')}" + (f" ({sec} security)" if sec else ""),
                       "why": "They need your password: use “Run all in Terminal” below, or Ubuntu's Software Updater."})
+    off = [c for c in settings or [] if c.status == "fail"]
+    if off:
+        steps.append({"step": f"Fix {_plural(len(off), 'security setting')}",
+                      "why": ", ".join(c.title for c in off) + ". See the Security settings tab."})
     old = [f for f in findings if f.eol and not f.exploited]
     if old:
         steps.append({"step": f"Replace {_plural(len(old), 'unsupported item')}",
@@ -229,6 +238,8 @@ def brief(findings: list[Finding], summary: dict, items: list[Item] | None = Non
     n = summary["need_attention"]
     headline = (f"{n} of {summary['installed']} installed items need attention" if n
                 else f"All {summary['installed']} installed items are up to date")
+    if off:
+        headline += f", and {_plural(len(off), 'security setting')} {'needs' if len(off) == 1 else 'need'} fixing"
     return {"headline": headline, "priorities": steps}
 
 

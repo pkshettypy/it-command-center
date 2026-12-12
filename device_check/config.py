@@ -67,6 +67,9 @@ class Config:
     app_dirs: list[Path] = field(default_factory=lambda: [Path("/Applications"), Path.home() / "Applications"])
     open_browser: bool = True
     pilot_url: str = PILOT_URL
+    settings_check: bool = True   # security settings: encryption, firewall, screen lock and more
+    lock_minutes: int = 15        # the screen should lock within this many minutes without use
+    settings_ignore: set[str] = field(default_factory=set)   # setting ids not to report, e.g. remote_access
 
 
 def load_config() -> Config:
@@ -86,6 +89,9 @@ def load_config() -> Config:
         pip=_env("DEVICE_CHECK_PIP"),
         open_browser=_flag("DEVICE_CHECK_OPEN_BROWSER", True),
         pilot_url=_env("DEVICE_CHECK_PILOT_URL", PILOT_URL),
+        settings_check=_flag("DEVICE_CHECK_SETTINGS_CHECK", True),
+        lock_minutes=int(_env("DEVICE_CHECK_LOCK_MINUTES", "15")),
+        settings_ignore={n.strip().lower() for n in _env("DEVICE_CHECK_SETTINGS_IGNORE").split(",") if n.strip()},
     )
 
 

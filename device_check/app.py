@@ -95,6 +95,14 @@ def create_app(service: Service, token: str | None = None) -> FastAPI:
     def undo(action_id: str):
         return guarded(svc.undo, action_id, actor)
 
+    @app.post("/api/settings/{check_id}/open")
+    def open_setting(check_id: str):
+        return guarded(svc.open_setting, check_id, actor)
+
+    @app.post("/api/settings/{check_id}/terminal")
+    def setting_terminal(check_id: str):
+        return guarded(svc.setting_terminal, check_id, actor)
+
     @app.post("/api/upgrade-low-risk")
     def upgrade_low_risk(body: Body):
         try:

@@ -27,7 +27,7 @@
   button.danger { color: var(--crit); }
   button:disabled { opacity: .5; cursor: default; }
   main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 60px; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 12px; margin-bottom: 16px; }
   .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
   .tile .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .tile .l { color: var(--muted); font-size: 13px; }
@@ -57,6 +57,21 @@
   .spin { display: inline-block; width: 10px; height: 10px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: r 0.8s linear infinite; margin-right: 6px; vertical-align: -1px; }
   @keyframes r { to { transform: rotate(360deg); } }
   a { color: var(--accent); }
+  .intro { color: var(--muted); font-size: 13px; margin: -4px 0 10px; }
+  .st { font-size: 12px; font-weight: 650; white-space: nowrap; }
+  .st.fail { color: var(--crit); } .st.warn { color: var(--med); } .st.pass { color: var(--ok); } .st.unknown, .st.ignored { color: var(--muted); }
+  .audits { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  dialog { width: min(780px, 94vw); max-height: 86vh; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
+  dialog::backdrop { background: rgba(0, 0, 0, .45); }
+  .help-head { position: sticky; top: 0; display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--card); }
+  .help-head h2 { font-size: 16px; margin: 0; flex: 1; }
+  .help-body { padding: 6px 20px 22px; }
+  .help-body h3 { font-size: 14px; margin: 20px 0 4px; scroll-margin-top: 64px; }
+  .help-body p, .help-body li { color: var(--ink); }
+  .help-body ul { margin: 4px 0; padding-left: 20px; }
+  .help-body table { font-size: 13px; margin-top: 6px; }
+  .help-body th, .help-body td { padding: 6px 8px; }
+  .toc { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin: 10px 0 4px; }
 </style>
 </head>
 <body>
@@ -66,6 +81,7 @@
   <span class="muted" id="lastscan"></span>
   <span class="spacer"></span>
   <a id="pilot" href="#" target="_blank" rel="noopener noreferrer" hidden>Using this at work? Join the team pilot</a>
+  <button id="helpbtn" title="How Device Check works" aria-haspopup="dialog">ⓘ How it works</button>
   <button class="primary" id="scanbtn">Scan now</button>
 </header>
 <main>
@@ -73,10 +89,109 @@
   <div class="card warn" id="errors" hidden></div>
   <div class="card" id="brief" hidden></div>
   <div class="bar" id="tabs"></div>
+  <div class="intro" id="intro"></div>
   <div class="bar chips" id="chips"></div>
   <div id="view"></div>
 </main>
 <div class="toast" id="toast"></div>
+<dialog id="help" aria-labelledby="help-title">
+  <div class="help-head"><h2 id="help-title">How Device Check works</h2><button id="helpclose" aria-label="Close">Close</button></div>
+  <div class="help-body">
+    <nav class="toc">
+      <a href="#help-start">Getting started</a><a href="#help-attention">Needs attention</a><a href="#help-settings">Security settings</a>
+      <a href="#help-fixing">Fixing things</a><a href="#help-all">Everything installed</a><a href="#help-changes">Changes and log</a>
+      <a href="#help-schedule">Daily scans</a><a href="#help-privacy">Privacy</a><a href="#help-options">Options</a><a href="#help-trouble">Problems</a>
+    </nav>
+
+    <h3 id="help-start">Getting started</h3>
+    <p>Device Check looks at this computer for three things: software that's out of date or has a known security hole,
+      software that no longer gets security fixes, and security settings that are off. It scans as soon as it opens,
+      every few hours while it stays open, and whenever you press <b>Scan now</b>. Scanning only reads; nothing changes until you approve it.</p>
+    <p>Start with the <b>Suggested order</b> at the top. It lists what to do first, most urgent at the top.</p>
+
+    <h3 id="help-attention">Needs attention</h3>
+    <p>Everything that's out of date, unsafe or unsupported, most serious first:</p>
+    <ul>
+      <li><b class="critical">Critical</b>: attackers are using this hole right now (on CISA's known-exploited list). Fix today.</li>
+      <li><b class="high">High</b>: a published security hole, a system update, or software that no longer gets security fixes.</li>
+      <li><b class="medium">Medium</b>: a major upgrade. These can change how things work, so do them one at a time.</li>
+      <li><b class="low">Low</b>: a small update. <b>Upgrade all low-risk</b> does these, and security fixes, in one go after showing you the list.</li>
+    </ul>
+    <p>Security IDs like CVE-2026-1234 open the public record that explains the hole. Use the chips to show one source, such as Homebrew or Windows apps, and the search box to find something by name.</p>
+
+    <h3 id="help-settings">Security settings</h3>
+    <p>Checks the settings that security audits ask about for every laptop, such as Cyber Essentials, SOC 2 and ISO 27001:
+      disk encryption, firewall, automatic updates, screen lock, malware protection, system protection, Secure Boot,
+      automatic login, the guest account, whether you work in an admin account, and remote access.
+      Which ones appear depends on the computer; ones that don't apply are left out.</p>
+    <ul>
+      <li><b class="st fail">To fix</b>: off, or set up in a way that leaves the computer exposed.</li>
+      <li><b class="st warn">Review</b>: fine if you meant it, such as SSH you use, or an admin account on a personal computer. Turn it off if you don't need it.</li>
+      <li><b class="st pass">OK</b>: set up the way audits expect.</li>
+      <li><b class="st unknown">Couldn't check</b>: the value couldn't be read without admin rights, or this computer doesn't report it.</li>
+    </ul>
+    <p><b>Open settings</b> opens the right settings page, so you can change it yourself. <b>Fix in Terminal</b> shows you the command first, then opens
+      a terminal that runs it. When it needs your password, you type it there, or press Ctrl+C to stop; Device Check never sees your password.
+      Some settings, like disk encryption on Ubuntu or Secure Boot, can't be switched from inside the system, and the steps say what to do instead.
+      Press <b>Scan now</b> afterwards to see the new status.</p>
+    <p>The screen should lock within <b id="help-lock">15 minutes</b> without use, counting the screen saver or display sleep plus any delay before a password is needed.</p>
+
+    <h3 id="help-fixing">Fixing things</h3>
+    <ul>
+      <li><b>Upgrade</b>, <b>Open</b> or <b>Uninstall</b> shows exactly what will run. Nothing happens until you press <b>Approve</b>.</li>
+      <li>One change runs at a time. Right before it runs, the installed version is checked again, and nothing runs if it changed since the scan.</li>
+      <li><b>Undo</b> appears where a change can be reversed: an older version is put back, or a removed app comes back from the Trash.</li>
+      <li>Changes that need admin rights (apt, Snap, some apps) offer <b>Run in Terminal</b>, where you type your password.
+        On Windows, Windows asks for permission instead.</li>
+      <li>System updates for macOS and Windows open the system's own update settings, which handle restarts properly.</li>
+      <li>Things the system or other software needs, such as Safari, Windows runtimes or core Ubuntu packages, can't be removed from here.</li>
+    </ul>
+
+    <h3 id="help-all">Everything installed</h3>
+    <p>Every app, package and tool found, with its version and the newest one known. <b>Probably not needed</b> shows Mac apps you haven't
+      opened in three months, and packages that were installed for something else and that nothing uses any more.</p>
+
+    <h3 id="help-changes">Changes and activity log</h3>
+    <p><b>Changes</b> lists every upgrade and removal you approved, with Undo where possible. The <b>Activity log</b> records every scan,
+      change and opened setting. Each entry is chained to the one before it, so if anyone edits the file, the log says so.</p>
+
+    <h3 id="help-schedule">Daily scans</h3>
+    <p>In a terminal:</p>
+    <table><tbody>
+      <tr><td><code>device-check</code></td><td>Open this dashboard and scan</td></tr>
+      <tr><td><code>device-check scan</code></td><td>Scan once in the terminal and print what needs doing</td></tr>
+      <tr><td><code>device-check install-agent</code></td><td>Also scan at login and every day at 9:30, with a desktop alert when something new turns up</td></tr>
+      <tr><td><code>device-check remove-agent</code></td><td>Stop the scheduled scans</td></tr>
+    </tbody></table>
+
+    <h3 id="help-privacy">Privacy</h3>
+    <p>The dashboard only runs on this computer, and other websites can't send it commands. Names and versions of installed packages and
+      checked apps go to OSV.dev and the National Vulnerability Database, and product names such as “python” go to endoflife.date.
+      Security settings never leave this computer. There's no tracking or analytics.</p>
+
+    <h3 id="help-options">Options</h3>
+    <p>Set these as environment variables before starting Device Check, for example <code>DEVICE_CHECK_LOCK_MINUTES=10 device-check</code>.</p>
+    <table><thead><tr><th>Variable</th><th>What it does</th></tr></thead><tbody>
+      <tr><td><code>DEVICE_CHECK_LOCK_MINUTES</code></td><td>The longest the screen may stay unlocked without use. Default 15</td></tr>
+      <tr><td><code>DEVICE_CHECK_SETTINGS_IGNORE</code></td><td>Settings to mark as ignored, so they don't count, comma-separated, e.g. <code>remote_access,admin_account</code></td></tr>
+      <tr><td><code>DEVICE_CHECK_SETTINGS_CHECK</code></td><td><code>0</code> turns the security settings checks off</td></tr>
+      <tr><td><code>DEVICE_CHECK_PROTECTED</code></td><td>Packages never to change, e.g. <code>python@3.12,postgresql@16</code></td></tr>
+      <tr><td><code>DEVICE_CHECK_RESCAN_HOURS</code></td><td>How often to rescan while the dashboard is open. Default 6, <code>0</code> turns it off</td></tr>
+      <tr><td><code>DEVICE_CHECK_NOTIFY</code></td><td><code>0</code> turns off desktop alerts</td></tr>
+      <tr><td><code>DEVICE_CHECK_NVD_API_KEY</code></td><td>A free National Vulnerability Database key makes the first scan of the day faster</td></tr>
+    </tbody></table>
+    <p>Setting names for <code>DEVICE_CHECK_SETTINGS_IGNORE</code>: disk_encryption, firewall, auto_updates, screen_lock, malware_protection,
+      system_protection, secure_boot, auto_login, guest_account, admin_account, remote_access. The README lists every option.</p>
+
+    <h3 id="help-trouble">Problems</h3>
+    <ul>
+      <li><b>Some checks were skipped</b>: a tool isn't installed or didn't answer. The reason is shown; the rest of the scan still counts.</li>
+      <li><b>Missing or wrong token</b>: reload the page. Each start of Device Check makes a new one.</li>
+      <li><b>macOS asks about Finder</b> the first time you remove an app: allow it, so the app can go to the Trash.</li>
+      <li>Something looks wrong? <a href="https://github.com/pkshettypy/it-command-center/issues" target="_blank" rel="noopener noreferrer">Report it on GitHub</a>.</li>
+    </ul>
+  </div>
+</dialog>
 <script>
 const TOKEN = "__TOKEN__";
 const $ = (id) => document.getElementById(id);
@@ -94,12 +209,31 @@ async function api(path, body) {
   return data;
 }
 
+// Links like /#settings open a tab; /#help opens the help (#help-settings at that section).
+let linked = location.hash.slice(1);
 async function load() {
-  try { state = await api("/api/state"); render(); }
+  try {
+    state = await api("/api/state");
+    if (linked && ["attention", "settings", "all", "changes", "log"].includes(linked)) tab = linked;
+    render();
+    if (linked.startsWith("help")) help(linked === "help" ? "" : linked);
+    linked = "";
+  }
   catch (e) { toast(e.message); }
   clearTimeout(timer);
   timer = setTimeout(load, state && (state.scanning || state.busy) ? 1500 : 15000);
 }
+
+function help(section) {
+  const d = $("help");
+  if (!d.open) d.showModal();
+  const target = section && document.getElementById(section);
+  if (target) target.scrollIntoView({block: "start"}); else d.scrollTop = 0;
+}
+$("helpbtn").onclick = () => help();
+$("helpclose").onclick = () => $("help").close();
+$("help").addEventListener("click", (e) => { if (e.target === $("help")) $("help").close(); });   // click outside closes
+$("help").querySelectorAll(".toc a").forEach(a => a.onclick = (e) => { e.preventDefault(); help(a.getAttribute("href").slice(1)); });
 
 $("scanbtn").onclick = async () => {
   try { state = await api("/api/scan", {}); render(); load(); } catch (e) { toast(e.message); }
@@ -136,9 +270,11 @@ function render() {
     : state.last_scan ? "Last scan " + esc(new Date(state.last_scan).toLocaleString()) : "Not scanned yet";
   $("scanbtn").disabled = state.scanning;
   if (state.pilot_url) { $("pilot").href = state.pilot_url; $("pilot").hidden = false; }
+  $("help-lock").textContent = `${state.settings_options.lock_minutes} minutes`;
 
   const s = state.summary;
-  const tiles = [[s.need_attention, "Need attention"], [s.exploited, "Actively exploited"], [s.security, "Known security issues"],
+  const tiles = [[s.need_attention, "Need attention"], [s.exploited, "Actively exploited"],
+                 ...(state.settings_options.enabled ? [[s.settings_to_fix, "Security settings to fix"]] : []), [s.security, "Known security issues"],
                  [s.unsupported, "No longer supported"], [s.system_updates, "System updates"], [s.major, "Major upgrades"],
                  [s.low_risk, "Low-risk, can batch"], [s.installed, "Installed items checked"]];
   $("tiles").innerHTML = tiles.map(([v, l]) => `<div class="tile"><div class="v">${state.last_scan ? esc(v) : "–"}</div><div class="l">${esc(l)}</div></div>`).join("");
@@ -162,10 +298,22 @@ function render() {
   });
   if ($("batchbtn")) $("batchbtn").onclick = batch;
 
-  const tabs = [["attention", `Needs attention (${state.findings.length})`], ["all", `Everything installed (${state.items.length})`],
+  const settingsTab = state.settings_options.enabled ? [["settings", `Security settings (${s.settings_to_fix ? s.settings_to_fix + " to fix" : s.settings_checked})`]] : [];
+  if (tab === "settings" && !settingsTab.length) tab = "attention";
+  const tabs = [["attention", `Needs attention (${state.findings.length})`], ...settingsTab, ["all", `Everything installed (${state.items.length})`],
                 ["changes", `Changes (${state.actions.length})`], ["log", "Activity log"]];
   $("tabs").innerHTML = tabs.map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-tab="${k}">${esc(l)}</button>`).join("");
   document.querySelectorAll("[data-tab]").forEach(el => el.onclick = () => { tab = el.dataset.tab; render(); });
+  const INTRO = {
+    attention: ["Out-of-date, unsafe or unsupported software, most serious first. Nothing changes until you approve it.", "help-attention"],
+    settings: ["Settings security audits ask about for every laptop. Open the settings page, or fix in Terminal, then Scan now.", "help-settings"],
+    all: ["Everything found on this computer, and what's probably not needed any more.", "help-all"],
+    changes: ["Upgrades and removals you approved, with Undo where possible.", "help-changes"],
+    log: ["Every scan, change and opened setting, in a log that shows if anyone edited it.", "help-changes"],
+  };
+  const [text, section] = INTRO[tab] || ["", ""];
+  $("intro").innerHTML = text ? `${esc(text)} <a href="#" id="intromore">How this works</a>` : "";
+  if ($("intromore")) $("intromore").onclick = (e) => { e.preventDefault(); help(section); };
 
   const list = tab === "attention" ? state.findings : state.items;
   if (tab === "attention" || tab === "all") {
@@ -181,6 +329,7 @@ function render() {
   } else { $("chips").innerHTML = ""; }
 
   if (tab === "log") return renderLog();
+  if (tab === "settings") { $("chips").innerHTML = ""; return renderSettings(); }
   if (tab === "changes") return renderChanges();
   renderTable();
 }
@@ -257,6 +406,32 @@ function row(f) {
       <div>${esc(f.title)}</div><div class="muted">${esc(f.detail)}</div>${vulnLinks(f.vulns, f.exploited)}</td>
     <td class="ver">${esc(f.installed)}${f.latest && f.latest !== f.installed ? `<br><span class="muted">→ ${esc(f.latest)}</span>` : ""}${f.change && !["none", "system", "unknown"].includes(f.change) ? `<div class="sys">${esc(f.change)}</div>` : ""}</td>
     <td>${actionCell(f, f.fix, f.fix_note || "Update it by hand.")}</td></tr>`;
+}
+
+const STATUS = {fail: "To fix", warn: "Review", pass: "OK", unknown: "Couldn't check", ignored: "Ignored"};
+
+function renderSettings() {
+  if (!state.last_scan) { $("view").innerHTML = `<div class="card empty">${state.scanning ? "Checking security settings…" : "Press Scan now."}</div>`; return; }
+  const list = state.settings || [], s = state.summary;
+  if (!list.length) { $("view").innerHTML = `<div class="card empty">No security settings were checked${state.errors["security settings"] ? ": " + esc(state.errors["security settings"]) : "."}</div>`; return; }
+  const head = `<div class="card"><b>${s.settings_ok} of ${s.settings_checked} settings are OK</b>
+    <span class="muted">· ${s.settings_to_fix} to fix · ${s.settings_to_review} to review. Screen lock limit: ${esc(state.settings_options.lock_minutes)} minutes.</span></div>`;
+  $("view").innerHTML = head + `<table><thead><tr><th>Status</th><th>Setting</th><th>What we found</th><th>Fix</th></tr></thead><tbody>
+    ${list.map(c => `<tr><td><span class="st ${esc(c.status)}">${esc(STATUS[c.status] || c.status)}</span>${c.status === "fail" ? `<div class="sys ${esc(c.severity)}">${esc(c.severity)} priority</div>` : ""}</td>
+      <td><b>${esc(c.title)}</b><div class="muted">${esc(c.why)}</div>${c.audits.length ? `<div class="audits">Asked about in ${esc(c.audits.join(", "))}</div>` : ""}</td>
+      <td>${esc(c.found)}</td>
+      <td>${["pass", "ignored"].includes(c.status) ? `<span class="muted">Nothing to do</span>` : `<div>${esc(c.how)}</div>
+        <div class="row-actions">${c.open ? `<button data-set="open" data-id="${esc(c.id)}">Open settings</button>` : ""}
+        ${c.terminal ? `<button class="primary" data-set="terminal" data-id="${esc(c.id)}" title="${esc(c.terminal)}">Fix in Terminal</button>` : ""}</div>`}</td></tr>`).join("")}
+    </tbody></table>`;
+  document.querySelectorAll("[data-set]").forEach(el => el.onclick = async () => {
+    const c = list.find(x => x.id === el.dataset.id);
+    if (el.dataset.set === "terminal" && !confirm(`Open a terminal with this command typed in?\n\n${c.terminal}\n\nIt runs when the terminal opens and asks for your password there if it needs one. Scan now afterwards to check.`)) return;
+    try {
+      await api(`/api/settings/${encodeURIComponent(c.id)}/${el.dataset.set}`, {});
+      toast(el.dataset.set === "open" ? "Settings opened. Change it there, then Scan now." : "Terminal is open. Type your password there if asked, then Scan now.");
+    } catch (e) { toast(e.message); }
+  });
 }
 
 function renderChanges() {

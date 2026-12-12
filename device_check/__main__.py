@@ -30,6 +30,13 @@ def cmd_scan() -> None:
           f"{s['security']} with security issues, {s['system_updates']} system updates")
     for name, err in snap["errors"].items():
         print(f"  skipped {name}: {err}")
+    if snap["settings"]:
+        print(f"\nSecurity settings: {s['settings_ok']} of {s['settings_checked']} OK, "
+              f"{s['settings_to_fix']} to fix, {s['settings_to_review']} to review")
+        mark = {"fail": "FIX", "warn": "REVIEW", "unknown": "?", "ignored": "ignored", "pass": "ok"}
+        for c in snap["settings"]:
+            if c["status"] != "pass":
+                print(f"  [{mark.get(c['status'], c['status'])}] {c['title']}: {c['found']}")
     if b:
         print(f"\n{b['headline']}")
         for i, p in enumerate(b["priorities"], 1):
