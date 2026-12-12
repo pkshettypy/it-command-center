@@ -2,7 +2,7 @@
 
 Device Check scans your computer (**macOS, Windows or Ubuntu**) for software that's out of date, has a known security issue, or no longer gets security fixes, for security settings that are off, such as disk encryption, the firewall or the screen lock, and for malicious packages and exposed secrets in your projects. It also lists browser extensions and startup items worth a look, and disk space you can safely get back. It flags anything attackers are exploiting right now, suggests what to fix first, and upgrades or uninstalls things only after you approve. There's nothing to set up: open it and the scan starts.
 
-![Device Check dashboard: summary tiles, a suggested order of fixes, and the Security settings tab showing 9 of 10 settings OK and the administrator account marked for review](docs/dashboard.png)
+![Device Check dashboard: summary tiles including malicious packages and exposed secrets and space you can free, a suggested order of fixes, tabs for secrets and packages, extensions and startup, and disk space, and the Security settings tab showing 9 of 10 settings OK](docs/dashboard.png)
 
 ## Install
 
